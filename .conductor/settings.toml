@@ -1,0 +1,37 @@
+"$schema" = "https://conductor.build/schemas/settings.repo.schema.json"
+
+# FastAPI + uvicorn, visits kept in memory: no database, no Docker stack and no
+# fixed port, so several workspaces can run side by side, each on its own
+# $CONDUCTOR_PORT. uvicorn fails loudly if that port is taken (it never slides
+# to another one), so the preview URL always matches the server.
+[scripts]
+run_mode = "concurrent"
+setup = '''
+set -e
+# Link the real .env from the main checkout, so a key changed there reaches
+# every workspace. Conductor also copies .env* by default; the link replaces
+# that copy. Skipped where root and workspace are the same folder (cloud).
+if [ -n "$CONDUCTOR_ROOT_PATH" ] && [ -f "$CONDUCTOR_ROOT_PATH/.env" ] \
+   && [ "$(cd "$CONDUCTOR_ROOT_PATH" && pwd -P)" != "$(pwd -P)" ]; then
+  ln -sfn "$CONDUCTOR_ROOT_PATH/.env" .env
+fi
+# Per-workspace .venv, so each workspace runs its own code.
+UV="$(command -v uv || echo "$HOME/.local/bin/uv")"
+"$UV" sync --group dev
+'''
+
+[scripts.run.dev]
+command = ".venv/bin/uvicorn main:app --port $CONDUCTOR_PORT"
+default = true
+available_in = ["local"]   # $CONDUCTOR_PORT is unset in cloud workspaces
+icon = "play"
+
+[scripts.run.test]
+command = ".venv/bin/pytest -q"
+icon = "flask-conical"
+
+# uvicorn binds 127.0.0.1 only. That is still a secure context, so camera and
+# mic work in the browser.
+[[preview_urls]]
+name = "Site Visit Copilot"
+url = "http://127.0.0.1:$CONDUCTOR_PORT"
