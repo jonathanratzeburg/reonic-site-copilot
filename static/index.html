@@ -298,13 +298,50 @@
 <script src="static/js/audio-processor.js"></script>
 <script src="static/js/synced-audio-player.js"></script>
 <script>
+// Fix for gradbot's AudioProcessor: it caches the Ogg header pages (replayed into the fresh decoder it
+// creates at every turn) by caching every page until the first decoded frame comes back. Decoding is
+// async, so the first audio pages of the call ("¡Hola!…") were cached too and replayed at the start of
+// every later turn: "Hola, …" before each sentence. Cache only real header pages (OpusHead / OpusTags).
+(() => {
+  const P = AudioProcessor.prototype, play = P.playOpusData;
+  function headerPages(u8) {
+    const keep = [];
+    let o = 0;
+    while (o + 27 <= u8.length && u8[o] === 0x4f && u8[o + 1] === 0x67 && u8[o + 2] === 0x67 && u8[o + 3] === 0x53) {
+      const nseg = u8[o + 26];
+      let body = 0;
+      for (let i = 0; i < nseg; i++) body += u8[o + 27 + i];
+      const start = o + 27 + nseg, end = start + body;
+      if (end > u8.length) break;
+      const magic = String.fromCharCode(...u8.subarray(start, start + 8));
+      if (magic === "OpusHead" || magic === "OpusTags") keep.push({ magic, page: u8.slice(o, end) });
+      o = end;
+    }
+    return keep;
+  }
+  P.playOpusData = function (opusData, ...rest) {
+    if (!this._hdrFix) {  // take over header caching from the original code
+      this._hdrFix = { tags: false };
+      this._oggHeadersCaptured = true;
+      this._oggHeaderPages = [];
+    }
+    if (!this._hdrFix.tags) {
+      for (const h of headerPages(new Uint8Array(opusData))) {
+        this._oggHeaderPages.push(h.page);
+        if (h.magic === "OpusTags") this._hdrFix.tags = true;
+      }
+    }
+    return play.call(this, opusData, ...rest);
+  };
+})();
+
 const $ = (id) => document.getElementById(id);
 const SID = crypto.randomUUID?.() || [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 let schema = null, visit = null, visitId = null, version = -1, editing = null, expandedItem = null;
 let droppedFiles = [], camOn = false, camStream = null, camDevices = [], camIdx = 0;
 let ws = null, player = null, callLive = false, isRecording = false, curA = null, curU = null;
 let currentItem = null, langSwitching = false, wakeLock = null, callAnswers = 0;
-let callStartMs = 0, timerIv = null, orbDecayT = null;
+let callStartMs = 0, timerIv = null, orbDecayT = null, echoGateIv = null;
 let currentLang = ["en", "es", "de", "fr", "pt"].includes(localStorage.getItem("lang")) ? localStorage.getItem("lang") : "en";
 const schemaCache = {};
 const trCache = { en: {}, es: {}, de: {}, fr: {}, pt: {} };
@@ -1342,6 +1379,7 @@ async function startCall() {
       onError: (err) => { console.error(err); showCoach({ coach: err?.message || t("sendFailed"), quality: { usable: false } }); },
     });
     await player.start();
+    startEchoGate();
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const sock = new WebSocket(`${proto}//${location.host}${location.pathname.replace(/\/$/, "")}/ws/call`);
     ws = sock;
@@ -1369,6 +1407,31 @@ async function startCall() {
   finally { $("btnCall").disabled = false; }
 }
 
+// Echo gate (half duplex). On a phone speaker the browser's echo cancellation does not remove the
+// agent's Web Audio playback from the mic, so speech-to-text hears the agent ("Vamos a empezar" came
+// back as "es emperador con el pesco"), counts it as the installer talking and the agent interrupts and
+// restarts itself ("¡Hola!… ¡Hola!…"). So the mic is muted while the agent's audio plays and for a
+// moment after (room echo). A muted track sends silence, so the audio stream to the server stays
+// continuous. Trade-off: you can't talk over the agent; wait for it to finish.
+const ECHO_GATE_RMS = 0.004, ECHO_GATE_HOLD_MS = 700;
+function startEchoGate() {
+  clearInterval(echoGateIv); echoGateIv = null;
+  const ap = player?.audioProcessor;
+  const an = ap?.outputAnalyser, track = ap?.mediaStream?.getAudioTracks?.()[0];
+  if (!an || !track) return;
+  const buf = new Float32Array(an.fftSize);
+  let lastOut = -Infinity;
+  echoGateIv = setInterval(() => {
+    an.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+    const now = performance.now();
+    if (Math.sqrt(sum / buf.length) > ECHO_GATE_RMS) lastOut = now;
+    const agentAudible = now - lastOut < ECHO_GATE_HOLD_MS;
+    if (track.enabled === agentAudible) track.enabled = !agentAudible;
+  }, 30);
+}
+
 function endCall() {
   const sock = ws;
   ws = null;
@@ -1380,6 +1443,7 @@ function endCall() {
   }
   const wasLive = callLive;
   isRecording = false; callLive = false;
+  clearInterval(echoGateIv); echoGateIv = null;
   player?.stop(); player = null;
   clearInterval(timerIv); timerIv = null;
   clearTimeout(orbDecayT);

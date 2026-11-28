@@ -48,7 +48,8 @@ if GEMINI_API_KEY:
 if os.getenv("LLM_BASE_URL"):
     os.environ["LLM_BASE_URL"] = os.environ["LLM_BASE_URL"].rstrip("/")
 os.environ.setdefault("LLM_MODEL", os.getenv("GEMINI_MODEL", "gemini-3.8-flash"))
-LLM_EXTRA_CONFIG = os.getenv("LLM_EXTRA_CONFIG", "")
+# Low reasoning for the voice brain: the default level adds ~1.5 s to every turn (two per tool call).
+LLM_EXTRA_CONFIG = os.getenv("LLM_EXTRA_CONFIG", '{"reasoning_effort": "low"}')
 GEMINI_OPENAI_UPSTREAM = (
     os.getenv("LLM_BASE_URL") or "https://generativelanguage.googleapis.com/v1beta/openai"
 ).rstrip("/")
@@ -712,7 +713,9 @@ THE SCRIPT: go through every item, one at a time
 
 HOW YOU TALK
 - Hands-busy, on site: one or two short spoken sentences in {lang_label}. No lists, no markdown, never say item ids.
-- Before a tool call say a tiny acknowledgment in {lang_label} ("One sec."), then call it.
+- Tools answer instantly. Never say anything before a tool call (no "One sec.", no greeting, no half
+  sentence): call the tool with no text first, then say your whole reply in one go after the result,
+  e.g. confirmation + next question. Never repeat a sentence or a word you already said.
 - Never invent what the camera sees or what the checklist contains; that only comes from tools.
 """
 
