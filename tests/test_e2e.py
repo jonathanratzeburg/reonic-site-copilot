@@ -181,6 +181,7 @@ def test_batch_visit_full_lifecycle(client):
     assert r.status_code == 200
     created = r.json()
     vid = created["id"]
+    assert created["progress"]["stage"] == "photos" and created["progress"]["total"] == 4
 
     # Corrupt file logged cleanly; traversal filename sanitized to "roof.jpg"
     assert any("not_an_image.txt" in e["text"] for e in created["events"])
@@ -493,6 +494,42 @@ def test_transcript_tap_appends_and_merges_user_turns():
     assert v.segments[0]["text"] == "We have a gable roof"
     assert v.segments[1]["text"] == "And flat tiles"
     assert len(ws.sent) == 4
+
+
+def test_transcript_tap_splits_turns_when_gradbot_omits_turn_idx():
+    """Real gradbot sends user_text with turn_idx=None; turn boundaries arrive as
+    end_of_turn / push_to_llm / agent_text and must start a fresh segment."""
+    v = main._new_visit()
+    lv = main.Live(sid="tap-none-test", visit=v, lang="en")
+    ws = FakeWS()
+    tap = main.TranscriptTap(ws, {"live": lv})
+
+    for msg in (
+        {"type": "user_text", "turn_idx": None, "text": "Ten to"},
+        {"type": "user_text", "turn_idx": None, "text": "fifteen kWp"},
+        {"type": "event", "event": "end_of_turn"},
+        {"type": "event", "event": "push_to_llm"},
+        {"type": "user_text", "turn_idx": None, "text": "Yes"},
+        {"type": "user_text", "turn_idx": None, "text": "smart energy"},
+        {"type": "agent_text", "turn_idx": 1, "text": "Noted."},
+        {"type": "user_text", "turn_idx": None, "text": "As soon as possible"},
+    ):
+        asyncio.run(tap.send_json(msg))
+
+    assert [s["text"] for s in v.segments] == [
+        "Ten to fifteen kWp",
+        "Yes smart energy",
+        "As soon as possible",
+    ]
+    assert [s["idx"] for s in v.segments] == [0, 1, 2]
+
+
+def test_english_prompt_has_no_contradictory_switch_rule():
+    v = main._new_visit()
+    lv_en = main.Live(sid="en-prompt", visit=v, lang="en")
+    lv_es = main.Live(sid="es-prompt", visit=v, lang="es")
+    assert "Never switch back to\n  English" not in main._prompt(lv_en)
+    assert "Never switch back to" in main._prompt(lv_es)
 
 
 def test_live_record_answer_fuzzy_quote_self_correction_conflict_and_photo_guard(client):

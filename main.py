@@ -290,6 +290,7 @@ async def create_visit(photos: list[UploadFile] = File(default=[]), transcript: 
     v.segments = engine.parse_transcript(text)
     v.log(f"Visit created: {len(v.photos)} photos, {len(v.segments)} transcript segments")
     if v.photos or v.segments:
+        v.progress = {"stage": "photos", "done": 0, "total": len(v.photos) + 1}
         asyncio.create_task(engine.run_batch(v))
     return _state(v)
 
@@ -323,6 +324,7 @@ async def sample_visit():
                 v.segments += engine.parse_transcript(p.read_text(), start=len(v.segments))
     v.log(f"Sample visit: {len(v.photos)} photos, {len(v.segments)} segments")
     if v.photos or v.segments:
+        v.progress = {"stage": "photos", "done": 0, "total": len(v.photos) + 1}
         asyncio.create_task(engine.run_batch(v))
     return _state(v)
 
@@ -357,14 +359,22 @@ async def add_photos(visit_id: str, photos: list[UploadFile] = File(...)):
     if not names:
         raise fastapi.HTTPException(400, f"No photo added: {', '.join(map(str, rejected))}")
 
+    own_progress = v.progress.get("stage") != "photos"
+    if own_progress:
+        v.progress = {"stage": "photos", "done": 0, "total": len(names)}
+
     async def run():
         async def one(n: str):
             try:
                 await engine.analyze_photo(v, n)
             except Exception as exc:
                 v.log(f"{n}: analysis failed ({exc})", "error")
+            if own_progress:
+                v.progress["done"] += 1
 
         await asyncio.gather(*(one(n) for n in names))
+        if own_progress:
+            v.progress["stage"] = "done"
         engine.fuse(v)
         v.log(f"Added {len(names)} photo(s), checklist updated")
     asyncio.create_task(run())
@@ -446,6 +456,7 @@ class Live:
     watching: bool = False
     watch_busy: bool = False
     user_turn: int | None = None
+    user_turn_open: bool = False
     frame_n: int = 0
     lang: str = "en"
 
@@ -474,14 +485,24 @@ class TranscriptTap:
 
     async def send_json(self, data, *a, **kw):
         live: Live | None = self._holder.get("live")
-        if live and isinstance(data, dict) and data.get("type") == "user_text" and data.get("text"):
-            segs = live.visit.segments
-            if live.user_turn == data.get("turn_idx") and segs and segs[-1]["source"] == "live":
-                segs[-1]["text"] = (segs[-1]["text"] + " " + data["text"]).strip()
-            else:
-                live.user_turn = data.get("turn_idx")
-                segs.append({"idx": (segs[-1]["idx"] + 1) if segs else 0, "speaker": "On site",
-                             "text": data["text"].strip(), "source": "live", "lang": live.lang})
+        if live and isinstance(data, dict):
+            msg_type = data.get("type")
+            if msg_type == "user_text" and data.get("text"):
+                segs = live.visit.segments
+                turn = data.get("turn_idx")
+                same_turn = (live.user_turn_open and segs and segs[-1]["source"] == "live"
+                             and (turn is None or live.user_turn == turn))
+                if same_turn:
+                    segs[-1]["text"] = (segs[-1]["text"] + " " + data["text"]).strip()
+                else:
+                    live.user_turn = turn
+                    live.user_turn_open = True
+                    segs.append({"idx": (segs[-1]["idx"] + 1) if segs else 0, "speaker": "On site",
+                                 "text": data["text"].strip(), "source": "live", "lang": live.lang})
+            elif msg_type == "agent_text" or (
+                msg_type == "event" and data.get("event") in ("end_of_turn", "push_to_llm", "llm_started")
+            ):
+                live.user_turn_open = False
         return await self._ws.send_json(data, *a, **kw)
 
 
@@ -668,6 +689,12 @@ def _prompt(live: Live) -> str:
         if live.lang != "en" else
         "Speak exclusively in English unless the installer switches to another language."
     )
+    stay_in_lang = (
+        f"- Speak ONLY in {lang_label}, including item names and options (translate them naturally). Never switch back to\n"
+        f"  English unless the installer asks for English."
+        if live.lang != "en" else
+        "- Speak in English unless the installer switches to another language."
+    )
     return f"""\
 {strict_lang}
 
@@ -680,8 +707,7 @@ Current checklist: {c['filled']} filled, {c['missing']} missing, {c['conflict']}
 human, {c['not possible']} marked not possible.
 
 LANGUAGE
-- Speak ONLY in {lang_label}, including item names and options (translate them naturally). Never switch back to
-  English unless the installer asks for English.
+{stay_in_lang}
 - If the installer speaks another supported language (en, es, de, fr, pt) or asks to switch, call switch_language
   right away so the native voice and speech recognition switch too.
 - Everything you store is English: item ids and the EXACT English option strings the tools give you, values and
