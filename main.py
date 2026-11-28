@@ -396,6 +396,59 @@ async def correct_item(visit_id: str, item_id: str, body: Correction):
     return _state(v)
 
 
+class NotPossibleIn(BaseModel):
+    reason: str = ""
+
+
+@app.post("/api/visits/{visit_id}/items/{item_id}/not-possible")
+async def mark_item_not_possible(visit_id: str, item_id: str, body: NotPossibleIn):
+    v = _visit(visit_id)
+    try:
+        engine.mark_not_possible_manual(v, item_id, body.reason)
+    except (KeyError, ValueError) as exc:
+        raise fastapi.HTTPException(400, str(exc))
+    return _state(v)
+
+
+class SignatureIn(BaseModel):
+    image: str | None = None
+    signer: str = ""
+
+
+@app.post("/api/visits/{visit_id}/signatures/{item_id}")
+async def post_signature(visit_id: str, item_id: str, body: SignatureIn):
+    v = _visit(visit_id)
+    if body.image is None:
+        try:
+            engine.clear_signature(v, item_id)
+        except (KeyError, ValueError) as exc:
+            raise fastapi.HTTPException(400, str(exc))
+        return _state(v)
+    raw = body.image.split(",", 1)[-1]
+    if len(raw) * 3 // 4 > engine.MAX_SIGNATURE_BYTES:
+        raise fastapi.HTTPException(413, "Signature too large")
+    try:
+        decoded = base64.b64decode(raw, validate=True)
+    except ValueError:
+        raise fastapi.HTTPException(400, "Signature is not valid base64 image data")
+    try:
+        engine.save_signature(v, item_id, decoded, body.signer)
+    except (KeyError, ValueError) as exc:
+        raise fastapi.HTTPException(400, str(exc))
+    except Exception as exc:
+        raise fastapi.HTTPException(400, f"Invalid signature image ({exc})")
+    return _state(v)
+
+
+@app.get("/api/visits/{visit_id}/signatures/{item_id}")
+async def get_signature(visit_id: str, item_id: str):
+    v = _visit(visit_id)
+    sig = v.signatures.get(item_id)
+    if sig is None:
+        raise fastapi.HTTPException(404, "No signature")
+    return Response(sig["bytes"], media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 class Scope(BaseModel):
     block_id: str
     on: bool
@@ -890,6 +943,7 @@ async def _on_tool(live: Live, handle, input_handle=None) -> None:
         elif handle.name == "switch_language":
             code = _norm_lang(args.get("language"))
             live.lang = code
+            live.visit.language = code
             meta = LANGUAGES[code]
             if input_handle is not None:
                 await input_handle.send_config(_session_config(live))
@@ -1031,6 +1085,7 @@ async def ws_call(websocket: fastapi.WebSocket):
             new_lang = _norm_lang(msg["language"])
             if new_lang != live.lang:
                 live.lang = new_lang
+                live.visit.language = new_lang
                 meta = LANGUAGES[new_lang]
                 live.visit.log(f"Language switched to {meta['native']} ({meta['voice_name']})")
         return _session_config(live)

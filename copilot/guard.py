@@ -39,6 +39,8 @@ DEFAULT_LIMITS = [
     ("POST", r"^/api/visits$", 20, 60),
     ("POST", r"^/api/visits/(empty|sample)$", 20, 60),
     ("POST", r"^/api/visits/[^/]+/photos$", 30, 60),
+    ("POST", r"^/api/visits/[^/]+/signatures/[^/]+$", 30, 60),
+    ("POST", r"^/api/visits/[^/]+/items/[^/]+/not-possible$", 60, 60),
     ("POST", r"^/api/visits/[^/]+/push$", 10, 60),
     ("POST", r"^/api/translate$", 30, 60),
     ("POST", r"^/api/frames/[^/]+$", 120, 60),
