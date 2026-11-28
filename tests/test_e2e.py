@@ -706,6 +706,7 @@ def test_ws_call_lifecycle_start_config_stop(client, monkeypatch):
         while main.LIVE[sid].lang != "fr" and time.monotonic() < deadline:
             time.sleep(0.02)
         assert main.LIVE[sid].watching is False and main.LIVE[sid].lang == "fr"
+        assert main.VISITS[vid].language == "fr"
 
         ws.send_json({"type": "stop"})
 
@@ -786,6 +787,7 @@ def test_domain_flag_rules_and_gemini_json_retry():
     v.overrides["hot_water_supply"] = {"value": ["instantaneous water heater"]}
     v.overrides["electric_car"] = {"value": "planned"}
     v.overrides["main_fuse_rating"] = {"value": "35 A"}
+    v.overrides["shading"] = {"value": "none"}  # contains "neighbouring buildings" — must NOT shadow distance_to_neighbour
     v.overrides["distance_to_neighbour"] = {"value": "< 3 m"}
     v.overrides["existing_systems"] = {"value": ["solar thermal"]}
     v.overrides["access_issues"] = {"value": "yes"}
@@ -804,20 +806,25 @@ def test_domain_flag_rules_and_gemini_json_retry():
     ):
         assert needle in flags
 
-    # Reonic-wording rules: scaffolding, ownership, competing offer
+    # Reonic-wording rules: scaffolding, ownership, competing offer, neighbour distance alongside shading
     raw = {"blocks": [{"title": "PV", "segments": [{"title": "Site", "items": [
+        {"id": "shade", "type": "radio", "label": "Shading from trees or neighbouring buildings?", "options": ["None", "Partial"]},
         {"id": "scaff", "type": "radio", "label": "Can scaffolding be put up?", "options": ["Yes", "No"]},
         {"id": "own", "type": "radio", "label": "Ownership status", "options": ["Owner", "Not the owner"]},
         {"id": "comp", "type": "radio", "label": "Competing offer received?", "options": ["Yes", "No"]},
+        {"id": "hp_dist", "type": "radio", "label": "How far is the heat pump's location from neighbouring buildings?", "options": ["< 5 m", "5-10 m"]},
     ]}]}]}
     v2 = engine.Visit(schema=schema.normalize(raw))
+    v2.overrides["shade"] = {"value": "None"}
     v2.overrides["scaff"] = {"value": "No"}
     v2.overrides["own"] = {"value": "Not the owner"}
     v2.overrides["comp"] = {"value": "Yes"}
+    v2.overrides["hp_dist"] = {"value": "< 5 m"}
     flags2 = " | ".join(f["text"] for f in engine.fuse(v2)["flags"])
     assert "Scaffolding can't be put up" in flags2
     assert "owner's consent" in flags2
     assert "Competing offer received" in flags2
+    assert "check noise limits" in flags2
 
     # gemini.parse_json strips markdown code fences and ask_json retries once on transient error
     assert gemini.parse_json('```json\n{"ok": true}\n```') == {"ok": True}
@@ -933,3 +940,85 @@ def test_gemini_openai_proxy_streaming_and_thought_signature(client, monkeypatch
     tcs = seen_upstream_payloads[-1]["messages"][0]["tool_calls"]
     assert tcs[0]["extra_content"]["google"]["thought_signature"] == "sig-real-123"
     assert tcs[1]["extra_content"]["google"]["thought_signature"] == main._THOUGHT_SIG_FALLBACK
+
+
+# ── 7. Conflict choices, manual not-possible, and customer signature ────────
+
+
+def _sig_png(blank: bool = False) -> bytes:
+    from PIL import ImageDraw
+    img = Image.new("RGBA", (240, 90), (0, 0, 0, 0))
+    if not blank:
+        ImageDraw.Draw(img).line([(20, 60), (110, 25), (210, 55)], fill=(23, 23, 23, 255), width=4)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_conflict_choices_manual_not_possible_and_signature_lifecycle(client, monkeypatch):
+    # 1. Conflict carries structured conflict_choices for 1-click UI resolution
+    files = [("photos", ("meter.jpg", _jpeg(), "image/jpeg"))]
+    r = client.post("/api/visits", files=files, data={"transcript": TRANSCRIPT_TEXT})
+    vid = r.json()["id"]
+    state = _wait_batch_done(client, vid)
+    mr = state["result"]["items"]["meter_cabinet_replacement"]
+    assert mr["status"] == "conflict"
+    assert [c["source"] for c in mr["conflict_choices"]] == ["photo", "conversation"]
+    assert mr["conflict_choices"][0]["value"] == "yes"
+    assert mr["conflict_choices"][1]["value"] == "no"
+
+    # 2. Manual not-possible marks item with human evidence, rejects empty/signature/unknown, and can reopen
+    assert client.post(f"/api/visits/{vid}/items/photo_roof_overview/not-possible", json={"reason": "   "}).status_code == 400
+    assert client.post(f"/api/visits/{vid}/items/customer_signature/not-possible", json={"reason": "no pen"}).status_code == 400
+    assert client.post(f"/api/visits/{vid}/items/nonexistent/not-possible", json={"reason": "x"}).status_code == 400
+
+    np = client.post(f"/api/visits/{vid}/items/photo_roof_overview/not-possible", json={"reason": "Roof covered in snow"})
+    assert np.status_code == 200
+    np_item = np.json()["result"]["items"]["photo_roof_overview"]
+    assert np_item["status"] == "not possible"
+    assert "Roof covered in snow" in np_item["note"]
+    assert np_item["evidence"][0]["type"] == "human"
+
+    reopened = client.post(f"/api/visits/{vid}/items/photo_roof_overview", json={"value": None})
+    assert reopened.status_code == 200
+    assert reopened.json()["result"]["items"]["photo_roof_overview"]["status"] == "missing"
+
+    # Also test manual not-possible on an answerable item gets replaced when answered
+    client.post(f"/api/visits/{vid}/items/roof_type/not-possible", json={"reason": "Too dark"})
+    ans = client.post(f"/api/visits/{vid}/items/roof_type", json={"value": "gable", "note": "Selected by user"})
+    assert ans.status_code == 200 and ans.json()["result"]["items"]["roof_type"]["status"] == "filled"
+
+    # 3. Customer signature endpoint: validation, save, fetch PNG, export, clear
+    sig_url = f"/api/visits/{vid}/signatures/customer_signature"
+    assert client.get(sig_url).status_code == 404
+    assert client.post(sig_url, json={"image": "not!!base64!!"}).status_code == 400
+    assert client.post(sig_url, json={"image": "data:image/png;base64," + base64.b64encode(_sig_png(blank=True)).decode()}).status_code == 400
+    assert client.post(f"/api/visits/{vid}/signatures/roof_type", json={"image": "data:image/png;base64," + base64.b64encode(_sig_png()).decode()}).status_code == 400
+    monkeypatch.setattr(engine, "MAX_SIGNATURE_BYTES", 50)
+    assert client.post(sig_url, json={"image": "data:image/png;base64," + base64.b64encode(_sig_png()).decode()}).status_code == 413
+    monkeypatch.setattr(engine, "MAX_SIGNATURE_BYTES", 2 * 1024 * 1024)
+
+    # Save valid signature with signer name
+    data_url = "data:image/png;base64," + base64.b64encode(_sig_png()).decode()
+    saved = client.post(sig_url, json={"image": data_url, "signer": "Maria Weber"})
+    assert saved.status_code == 200
+    sig_item = saved.json()["result"]["items"]["customer_signature"]
+    assert sig_item["status"] == "filled" and sig_item["signed"] is True
+    assert sig_item["value"] == "Signed by Maria Weber"
+
+    # PNG endpoint serves valid white-backed PNG
+    png_resp = client.get(sig_url)
+    assert png_resp.status_code == 200 and png_resp.headers["content-type"] == "image/png"
+    im = Image.open(io.BytesIO(png_resp.content))
+    assert im.format == "PNG" and im.mode == "RGB"
+
+    # Export carries signature status and signer evidence
+    exp = client.get(f"/api/visits/{vid}/export").json()
+    assert exp["items"]["customer_signature"]["status"] == "filled"
+    assert exp["items"]["customer_signature"]["evidence"][0]["signer"] == "Maria Weber"
+
+    # Clear signature returns item to needs human & 404 on GET
+    cleared = client.post(sig_url, json={"image": None})
+    assert cleared.status_code == 200
+    assert cleared.json()["result"]["items"]["customer_signature"]["status"] == "needs human"
+    assert client.get(sig_url).status_code == 404
