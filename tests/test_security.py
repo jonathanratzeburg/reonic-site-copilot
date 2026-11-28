@@ -134,6 +134,7 @@ def test_optional_password_protects_pages_api_and_call():
     assert r.status_code == 401 and "basic" in r.headers["www-authenticate"].lower()
     assert c.get("/api/health", auth=("anyone", "wrong")).status_code == 401
     assert c.get("/api/health", auth=("anyone", "s3cret")).status_code == 200
+    c.cookies.clear()  # forget the session cookie that login just set
     with pytest.raises(WebSocketDisconnect):
         with c.websocket_connect("/ws/call") as ws:
             ws.receive_json()
@@ -144,6 +145,30 @@ def test_optional_password_protects_pages_api_and_call():
 
 def test_no_password_by_default_keeps_local_demo_open():
     assert _client(password="").get("/api/health").status_code == 200
+
+
+def test_remote_access_is_refused_without_a_password():
+    """IDOR fix: a request through a tunnel/proxy (or from another machine) needs COPILOT_PASSWORD."""
+    c = _client(password="")
+    for hdr in ({"X-Forwarded-For": "203.0.113.7"}, {"CF-Connecting-IP": "203.0.113.7"}):
+        r = c.get("/api/health", headers=hdr)
+        assert r.status_code == 403 and "COPILOT_PASSWORD" in r.text
+        with pytest.raises(WebSocketDisconnect):
+            with c.websocket_connect("/ws/call", headers=hdr) as ws:
+                ws.receive_json()
+    assert _client(password="", allow_remote=True).get("/api/health", headers={"X-Forwarded-For": "1.2.3.4"}).status_code == 200
+
+
+def test_login_cookie_lets_the_call_websocket_in():
+    """After one Basic login the HttpOnly cookie authenticates later requests and the websocket."""
+    c = _client(password="s3cret")
+    r = c.get("/api/health", auth=("x", "s3cret"), headers={"X-Forwarded-For": "203.0.113.7"})
+    assert r.status_code == 200 and "HttpOnly" in r.headers["set-cookie"] and "SameSite=Strict" in r.headers["set-cookie"]
+    assert c.get("/api/health", headers={"X-Forwarded-For": "203.0.113.7"}).status_code == 200  # cookie only
+    with c.websocket_connect("/ws/call") as ws:
+        assert ws.receive_json() == {"hello": True}
+    c.cookies.clear()
+    assert c.get("/api/health").status_code == 401
 
 
 # ── "Unauthenticated uploads can consume the configured Gemini account" (rate limit) ──
