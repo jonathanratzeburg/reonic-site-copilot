@@ -96,7 +96,9 @@ or say exactly how to fix the shot (closer, more light, open the cover, avoid re
 class Visit:
     schema: dict
     id: str = field(default_factory=lambda: secrets.token_urlsafe(16))  # 128-bit, unguessable
+    title: str = ""                                   # optional customer / address label
     created: float = field(default_factory=time.time)
+    updated: float = field(default_factory=time.time)
     photos: dict = field(default_factory=dict)        # name -> {"bytes", "source", "analysis"}
     segments: list = field(default_factory=list)      # [{"idx","speaker","text","source"}]
     transcript_answers: list = field(default_factory=list)
@@ -105,12 +107,14 @@ class Visit:
     overrides: dict = field(default_factory=dict)     # item_id -> {"value","ts","note"}
     skips: dict = field(default_factory=dict)         # item_id -> {"reason","quote","translation","segment"} | {"reason","source":"human"}
     signatures: dict = field(default_factory=dict)    # item_id -> {"bytes","signer","ts"}
+    photo_slots: dict = field(default_factory=dict)   # photo_name -> pinned image slot item_id
     blocks_off: set = field(default_factory=set)      # checklist blocks this project doesn't need (by block id)
     language: str = "en"                              # language of the live call
     result: dict = field(default_factory=lambda: {"items": {}, "flags": []})
     progress: dict = field(default_factory=lambda: {"stage": "idle", "done": 0, "total": 0})
     events: list = field(default_factory=list)        # activity feed for the UI
     version: int = 0
+    _persist: object = field(default=None, repr=False, compare=False)
 
     @property
     def items(self) -> list[FlatItem]:
@@ -268,12 +272,19 @@ def _photo_candidates(visit: Visit, by_id: dict) -> tuple[dict, dict]:
         q = a.get("quality") or {}
         usable = bool(q.get("usable", True))
         issues = q.get("issues") or []
-        for s in a.get("slots") or []:
-            item = by_id.get(str(s.get("item_id")))
-            fit = float(s.get("fit") or 0)
-            if item and item.type == "image" and fit >= SLOT_MIN_FIT:
-                slots.setdefault(item.id, []).append({"file": name, "fit": fit, "usable": usable,
-                                                      "issues": issues})
+        pinned = visit.photo_slots.get(name)
+        if pinned:
+            item = by_id.get(pinned)
+            if item and item.type == "image":
+                slots.setdefault(item.id, []).append({"file": name, "fit": 1.0, "usable": usable,
+                                                      "issues": issues, "pinned": True})
+        else:
+            for s in a.get("slots") or []:
+                item = by_id.get(str(s.get("item_id")))
+                fit = float(s.get("fit") or 0)
+                if item and item.type == "image" and fit >= SLOT_MIN_FIT:
+                    slots.setdefault(item.id, []).append({"file": name, "fit": fit, "usable": usable,
+                                                          "issues": issues})
         for o in a.get("observations") or []:
             item = by_id.get(str(o.get("item_id")))
             if not item or item.type not in ANSWERABLE:
@@ -468,7 +479,13 @@ def fuse(visit: Visit) -> dict:
 
     flags = compute_flags(visit, items, out_items)
     visit.version += 1
+    visit.updated = time.time()
     visit.result = {"items": out_items, "flags": flags, "hidden": hidden, "version": visit.version}
+    if callable(visit._persist):
+        try:
+            visit._persist(visit)
+        except Exception as exc:
+            log.warning("visit %s persist failed: %s", visit.id, exc)
     return visit.result
 
 
@@ -680,6 +697,32 @@ def add_photo(visit: Visit, name: str, data: bytes, source: str = "upload") -> s
         n += 1
     visit.photos[name] = {"bytes": gemini.prepare_image(data), "source": source, "analysis": None}
     return name
+
+
+def set_photo_slot(visit: Visit, name: str, item_id: str | None) -> dict:
+    """Pin a photo to a specific image slot, or pass None to restore automatic AI placement."""
+    if name not in visit.photos:
+        raise KeyError(name)
+    if item_id in (None, ""):
+        visit.photo_slots.pop(name, None)
+        visit.log(f'Reset photo "{name}" to automatic slot')
+    else:
+        item = next((i for i in visit.items if i.id == item_id), None)
+        if item is None or item.type != "image":
+            raise ValueError(f"{item_id} is not a photo slot")
+        visit.photo_slots[name] = item.id
+        visit.log(f'Assigned photo "{name}" → "{item.label}"')
+    return fuse(visit)
+
+
+def delete_photo(visit: Visit, name: str) -> dict:
+    """Remove a photo from a visit and re-fuse the checklist."""
+    if name not in visit.photos:
+        raise KeyError(name)
+    visit.photos.pop(name, None)
+    visit.photo_slots.pop(name, None)
+    visit.log(f'Deleted photo "{name}"')
+    return fuse(visit)
 
 
 def correct(visit: Visit, item_id: str, value, note: str = "Corrected by user") -> dict:
