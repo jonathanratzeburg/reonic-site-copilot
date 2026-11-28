@@ -110,7 +110,7 @@ async def agent_turn(client, live, messages, tools, log):
 
 async def run(lang: str, max_turns: int) -> None:
     v = main._new_visit()
-    live = main.Live(sid="sim", visit=v, language=lang)
+    live = main.Live(sid="sim", visit=v, lang=lang)
     v.language = lang
     tools = [{"type": "function", "function": {"name": n, "description": d, "parameters": p}}
              for n, d, p in main.TOOL_SPECS]
@@ -155,7 +155,7 @@ def engine_open(v) -> list:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lang", default="es", choices=sorted(main.CALL_LANGUAGES))
+    ap.add_argument("--lang", default="es", choices=["en", "es"])
     ap.add_argument("--turns", type=int, default=14)
     ap.add_argument("--reonic", action="store_true", help="use Reonic's example checklist")
     a = ap.parse_args()

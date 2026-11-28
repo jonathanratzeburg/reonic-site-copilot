@@ -26,6 +26,7 @@ import difflib
 import logging
 import re
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 
@@ -114,7 +115,8 @@ class Visit:
 # ── helpers ───────────────────────────────────────────────────────────────
 
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", (s or "").lower())).strip()
+    folded = "".join(c for c in unicodedata.normalize("NFKD", s or "") if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", folded.lower())).strip()
 
 
 def find_quote(quote: str, segments: list, hint_idx=None) -> int | None:
@@ -196,13 +198,20 @@ def _items_for_prompt(items: list[FlatItem], blocks_off: set = frozenset()) -> t
 # ── model steps ───────────────────────────────────────────────────────────
 
 async def analyze_photo(visit: Visit, name: str, focus: FlatItem | None = None,
-                        fast: bool = False) -> dict:
+                        fast: bool = False, language: str = "English") -> dict:
     import json as _json
     photo = visit.photos[name]
     answerable, slots = _items_for_prompt(visit.items, visit.blocks_off)
     system = PHOTO_SYSTEM
     if focus is not None:
         system = FRAME_SYSTEM.replace("{focus}", f'"{focus.label}" (item {focus.id})')
+    elif fast:
+        system = FRAME_SYSTEM.replace("{focus}", "any open checklist photo slot")
+    if language and language != "English":
+        system += (
+            f'\nWrite "caption", "coach", and risk "text" naturally in {language}. '
+            f'Keep observation "value" as the exact allowed option string from the schema.'
+        )
     parts = [
         f"Image slots:\n{_json.dumps(slots, ensure_ascii=False)}",
         f"Answerable items:\n{_json.dumps(answerable, ensure_ascii=False)}",

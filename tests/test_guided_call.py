@@ -84,7 +84,7 @@ class FakeHandle:
 def live():
     import main
     v = main._new_visit()
-    lv = main.Live(sid="test", visit=v, language="es")
+    lv = main.Live(sid="test", visit=v, lang="es")
     return main, lv
 
 
@@ -156,5 +156,6 @@ def test_spanish_call_uses_spanish_voice(live):
     main, lv = live
     cfg = main._session_config(lv)
     assert cfg.language == main.gradbot.Lang.Es
-    assert cfg.voice_id == main.GRADIUM_VOICE_ID_ES
-    assert "Always speak Spanish" in main._prompt(lv)
+    assert cfg.voice_id == main.LANGUAGES["es"]["voice_id"]
+    assert "Speak ONLY in Spanish" in main._prompt(lv)
+    assert "get_next_item" in main._prompt(lv) and "finish_check" in main._prompt(lv)

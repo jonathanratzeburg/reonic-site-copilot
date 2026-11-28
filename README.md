@@ -4,7 +4,7 @@
 
 The installer's consultant or technician stands in the customer's home, on a **live call with our
 voice agent and the phone camera on**. The agent walks them through **Reonic's own checklist**, one
-question at a time, in **English or Spanish**:
+question at a time, in **English, Spanish, German, French or Portuguese**:
 
 - asks each question and follows up when an answer is vague or doesn't fit the options;
 - looks through the camera, says when a shot is too dark or the cover is closed, and files good
@@ -98,9 +98,14 @@ it set, it runs in demo mode and returns the payload it would send.
 
 ## Languages
 
-The installer picks **English** or **Español** before the call; the agent speaks it (Spanish voice:
-"María", Colombian). The app, the checklist and every stored value stay in English; each answer keeps
-the installer's exact words **plus an English translation**, so the evidence stays checkable.
+The language picker (English, Español, Deutsch, Français, Português) sets the agent's voice and speech
+recognition (a native Gradium voice per language) and translates the screen, the checklist labels and the
+warnings. If the installer starts speaking another of those languages, the agent switches mid-call.
+Stored values stay in English, the way Reonic's checklist defines its options; each answer keeps the
+installer's exact words **plus an English translation**, so the evidence stays checkable.
+
+Voice calls go through a small relay in `main.py` (`/api/gemini-openai`) that fixes Gemini 3.x streaming
+tool calls for gradbot (missing `index`, `thought_signature`).
 
 ## Partner technologies
 
@@ -196,8 +201,8 @@ uv run python scripts/sim_call.py --lang es  # rehearse a Spanish call in text m
   answers wasn't available, so the payload follows their suggested output format plus part ids.
 - **Visits live in memory:** a server restart loses them. No login: anyone with the URL can use your
   API credits.
-- **Languages:** the voice stack (Gradium) speaks English, French, German, Spanish and Portuguese; the
-  app offers English and Spanish. Polish or Russian would need another speech provider.
+- **Languages:** the voice stack (Gradium) speaks English, French, German, Spanish and Portuguese, and
+  the app offers all five. Polish or Russian would need another speech provider.
 - **Rules by wording:** domain flags find questions by their text, so a checklist with very
   different wording needs the rules adjusted.
 - **Free text** from several sources is joined, not merged.
@@ -210,7 +215,8 @@ main.py                 FastAPI app: REST API, live call (gradbot websocket), ca
 copilot/engine.py       pipeline: photo analysis, transcript extraction, grounding, fusion, flags, call script, export
 copilot/schema.py       checklist loader: Reonic's format → questions, options with part ids, photo slots, visibility
 copilot/gemini.py       Gemini wrapper (JSON output, retries, image downscaling)
-static/index.html       single-page UI: full-screen call, live checklist, evidence, corrections, report
+static/index.html       single-page UI (shadcn/ui style, 5 languages): full-screen call, checklist, report
+static/styles.css       design system
 scripts/sim_call.py     text-mode call rehearsal
 data/schema.sample.json our sample PV + heat-pump checklist (used without Reonic's data)
 eval.py                 accuracy harness for cases/

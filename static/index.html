@@ -4,265 +4,274 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Site Visit Copilot</title>
-<style>
-  :root {
-    --bg: #0f1214; --panel: #171b1e; --panel2: #1d2226; --line: #2a3035; --text: #e8ecef; --muted: #8b959c;
-    --accent: #f5b301; --green: #34c77b; --red: #ff5a5f; --amber: #f5a623; --blue: #4da3ff;
-    --r: 12px; font-family: ui-sans-serif, -apple-system, "Segoe UI", Inter, sans-serif;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
-  header { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
-  header h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
-  header h1 span { color: var(--accent); }
-  .chips { display: flex; gap: 6px; margin-left: 6px; }
-  .chip { font-size: 11px; padding: 3px 8px; border-radius: 99px; background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
-  .chip.ok { color: var(--green); border-color: #1f4d36; }
-  .spacer { flex: 1; }
-  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; font: inherit; cursor: pointer; }
-  button:hover { border-color: #3a4248; }
-  button.primary { background: var(--accent); color: #1a1400; border-color: var(--accent); font-weight: 600; }
-  button.live { background: var(--red); border-color: var(--red); color: white; }
-  button:disabled { opacity: .5; cursor: default; }
-  main { display: grid; grid-template-columns: minmax(360px, 42%) 1fr; gap: 14px; padding: 14px; height: calc(100vh - 57px); }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
-  .left { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
-  .cam { position: relative; background: #000; aspect-ratio: 4 / 3; border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); }
-  .cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .cam .hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 20px; }
-  .focus { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.65); padding: 6px 10px; border-radius: 8px; font-size: 12px; display: none; }
-  .focus b { color: var(--accent); }
-  .coach { position: absolute; left: 10px; right: 10px; bottom: 10px; background: rgba(0,0,0,.72); padding: 10px 12px; border-radius: 10px; font-size: 13px; display: none; }
-  .coach.good { border-left: 3px solid var(--green); } .coach.bad { border-left: 3px solid var(--amber); }
-  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .controls label { color: var(--muted); display: flex; gap: 6px; align-items: center; font-size: 13px; }
-  .captions { padding: 10px 12px; font-size: 13px; min-height: 64px; }
-  .captions .agent { color: var(--text); } .captions .user { color: var(--muted); margin-top: 4px; }
-  .feed { flex: 1; overflow: auto; padding: 8px 12px; font-size: 12px; color: var(--muted); }
-  .feed div { padding: 3px 0; border-bottom: 1px dashed #22282c; } .feed .error { color: var(--red); } .feed .done { color: var(--green); }
-  .tabs { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); align-items: center; }
-  .tabs button { border: none; background: transparent; color: var(--muted); }
-  .tabs button.sel { background: var(--panel2); color: var(--text); }
-  .counts { display: flex; gap: 10px; margin-left: auto; font-size: 12px; color: var(--muted); }
-  .counts b { color: var(--text); }
-  .body { flex: 1; overflow: auto; padding: 12px; }
-  .progress { height: 3px; background: var(--panel2); } .progress div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
-  .flags { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-  .flag { padding: 8px 10px; border-radius: 9px; background: var(--panel2); border-left: 3px solid var(--muted); font-size: 13px; cursor: pointer; }
-  .flag.high { border-color: var(--red); } .flag.medium { border-color: var(--amber); } .flag.low { border-color: #56606a; color: var(--muted); }
-  .flag small { color: var(--muted); margin-left: 6px; }
-  .seg { margin-bottom: 16px; } .seg h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 0 0 6px; }
-  .item { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 10px; border-radius: 10px; background: var(--panel2); margin-bottom: 6px; border: 1px solid transparent; }
-  .item.flash { border-color: var(--accent); transition: border-color .2s; }
-  .item .label { font-weight: 550; } .item .value { color: var(--text); grid-column: 1 / -1; }
-  .item .value.empty { color: var(--muted); font-style: italic; }
-  .status { font-size: 11px; padding: 2px 8px; border-radius: 99px; height: fit-content; white-space: nowrap; }
-  .s-filled { background: #123a26; color: var(--green); } .s-missing { background: #2a2f33; color: var(--muted); }
-  .s-conflict { background: #44181a; color: var(--red); } .s-needs { background: #43310d; color: var(--amber); }
-  .s-np { background: #1b2a3d; color: var(--blue); }
-  .code { font: 10px ui-monospace, Menlo, monospace; color: var(--muted); background: #101315; border: 1px solid var(--line);
-    border-radius: 5px; padding: 1px 5px; margin-left: 6px; cursor: copy; white-space: nowrap; vertical-align: 1px; }
-  .scope { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; align-items: center; }
-  .scope .lbl { font-size: 11px; color: var(--muted); margin-right: 2px; }
-  .scope button { font-size: 12px; padding: 4px 10px; border-radius: 99px; }
-  .scope button.on { border-color: #1f4d36; color: var(--green); }
-  .scope button.off { opacity: .55; }
-  .report .card { width: min(920px, 96vw); max-height: 92dvh; overflow: auto; }
-  .report h2 { margin: 0; font-size: 18px; } .report h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
-  .report .sum { display: flex; flex-wrap: wrap; gap: 8px; }
-  .report .sum span { background: var(--panel2); border-radius: 9px; padding: 6px 10px; font-size: 12px; } .report .sum b { font-size: 16px; margin-right: 4px; }
-  .report table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  .report th, .report td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  .report th { color: var(--muted); font-weight: 500; font-size: 11px; }
-  .report td img { width: 46px; height: 34px; object-fit: cover; border-radius: 5px; margin-right: 4px; }
-  .report .q { color: var(--muted); font-size: 11.5px; } .report .q i { color: var(--text); opacity: .75; }
-  .report pre { max-height: 240px; overflow: auto; background: #101315; padding: 10px; border-radius: 8px; font-size: 11px; white-space: pre-wrap; }
-  .report .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; position: sticky; bottom: -18px; background: var(--panel); padding: 10px 0 4px; }
-  @media print { body > *:not(#reportModal) { display: none !important; } #reportModal { position: static; display: block; background: none; }
-    #reportModal .card { width: auto; max-height: none; border: none; } #reportModal .actions { display: none; } }
-  .ev .quote .tr { display: block; color: var(--text); opacity: .75; font-style: italic; }
-  .item.current { border-color: var(--accent); }
-  select.lang { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; font: inherit; }
-  /* phone: camera + call controls stay on top, the checklist scrolls underneath */
-  @media (max-width: 760px) {
-    header { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
-    header .chips, header .wide { display: none; }
-    header button { padding: 6px 9px; font-size: 12px; }
-    main { display: block; height: auto; padding: 0 10px 10px; }
-    .left { position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 10px 0 8px; gap: 8px; }
-    .cam { aspect-ratio: auto; height: 30vh; margin: 0 auto; width: 100%; }
-    .controls { gap: 6px; }
-    .controls button, select.lang { padding: 6px 9px; font-size: 13px; }
-    .controls label { font-size: 12px; }
-    .captions { min-height: 0; padding: 7px 10px; font-size: 13px; }
-    .left > .panel:last-child { display: none; }
-    main > section.panel { min-height: 60vh; overflow: visible; }
-    .tabs { flex-wrap: wrap; }
-    .counts { width: 100%; margin-left: 0; gap: 10px; font-size: 11px; padding: 2px 4px 0; }
-    .flag { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  }
-  .note { grid-column: 1 / -1; font-size: 12px; color: var(--amber); }
-  .ev { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .ev img { width: 54px; height: 40px; object-fit: cover; border-radius: 6px; cursor: zoom-in; border: 1px solid var(--line); }
-  .ev .quote { font-size: 12px; color: var(--muted); background: #14181b; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
-  .ev .human { font-size: 12px; color: var(--blue); }
-  .conf { font-size: 11px; color: var(--muted); }
-  .edit { grid-column: 1 / -1; display: none; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
-  .item.editing .edit { display: flex; }
-  .edit select, .edit input[type=text] { background: #101315; color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; font: inherit; }
-  .edit label { font-size: 12px; color: var(--muted); }
-  .linkbtn { background: none; border: none; color: var(--muted); padding: 0; font-size: 12px; text-decoration: underline; }
-  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
-  .gallery figure { margin: 0; background: var(--panel2); border-radius: 10px; overflow: hidden; }
-  .gallery img { width: 100%; height: 110px; object-fit: cover; display: block; cursor: zoom-in; }
-  .gallery figcaption { padding: 6px 8px; font-size: 11px; color: var(--muted); }
-  .gallery .bad { color: var(--amber); }
-  .seglist div { padding: 6px 8px; border-radius: 7px; font-size: 13px; } .seglist div.cited { background: #2a2410; }
-  .seglist .n { color: var(--muted); font-size: 11px; margin-right: 6px; } .seglist .sp { color: var(--accent); margin-right: 4px; }
-  .seglist .live { border-left: 2px solid var(--blue); }
-  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none; place-items: center; z-index: 10; }
-  .modal.open { display: grid; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; width: min(640px, 92vw); display: flex; flex-direction: column; gap: 12px; }
-  .card textarea { width: 100%; min-height: 160px; background: #101315; color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 10px; font: inherit; }
-  .drop { border: 1.5px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); }
-  .lightbox img { max-width: 92vw; max-height: 88vh; border-radius: 10px; }
-
-  /* ── full-screen call view: camera fills the screen, questions + conversation on top ── */
-  .callview { position: fixed; inset: 0; z-index: 21; pointer-events: none; display: none; flex-direction: column;
-    justify-content: space-between; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); }
-  .callview > * { pointer-events: auto; }
-  body.incall { overflow: hidden; }
-  body.incall .callview { display: flex; }
-  body.incall header, body.incall .left > :not(.cam) { display: none !important; }
-  body.incall .left { position: static; }
-  body.incall .cam { position: fixed; inset: 0; z-index: 20; border: none; border-radius: 0; aspect-ratio: auto;
-    width: 100vw; height: 100dvh; max-height: none; }
-  body.incall .cam .hint { padding-bottom: 30vh; }
-  body.incall .cam .focus { display: none !important; }
-  body.incall .coach { top: 150px; bottom: auto; left: 12px; right: 12px; }
-  .cv-top { background: linear-gradient(rgba(0,0,0,.78), rgba(0,0,0,.55)); border-radius: 14px; padding: 10px 14px 12px;
-    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-  .cv-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #c9d1d6; }
-  .cv-meta .num { background: var(--accent); color: #1a1400; font-weight: 700; border-radius: 99px; padding: 2px 9px; }
-  .cv-meta .lang { margin-left: auto; opacity: .8; }
-  .cv-label { font-size: 18px; font-weight: 650; margin-top: 6px; line-height: 1.25; }
-  .cv-bar { height: 4px; background: rgba(255,255,255,.15); border-radius: 99px; margin-top: 10px; overflow: hidden; }
-  .cv-bar div { height: 100%; width: 0; background: var(--green); transition: width .4s; }
-  .cv-bottom { display: flex; flex-direction: column; gap: 10px; }
-  .cv-convo { display: flex; flex-direction: column; gap: 6px; max-height: 42dvh; overflow: hidden; justify-content: flex-end;
-    -webkit-mask-image: linear-gradient(transparent, #000 28%); mask-image: linear-gradient(transparent, #000 28%); }
-  .bubble { max-width: 86%; padding: 8px 12px; border-radius: 16px; font-size: 15px; line-height: 1.3;
-    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); animation: pop .18s ease-out; }
-  .bubble.agent { align-self: flex-start; background: rgba(20,24,28,.82); border-bottom-left-radius: 4px; }
-  .bubble.user { align-self: flex-end; background: rgba(245,179,1,.9); color: #1a1400; border-bottom-right-radius: 4px; }
-  .bubble.sys { align-self: center; background: rgba(52,199,123,.18); color: #b8f0d2; font-size: 13px; border: 1px solid rgba(52,199,123,.45); }
-  .bubble.sys.np { background: rgba(77,163,255,.16); color: #cfe5ff; border-color: rgba(77,163,255,.45); }
-  .bubble .q { display: inline-block; font-size: 11px; font-weight: 700; color: var(--accent); margin-right: 6px; }
-  @keyframes pop { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
-  .cv-controls { display: flex; gap: 8px; justify-content: center; }
-  .cv-controls button { background: rgba(20,24,28,.85); border-color: rgba(255,255,255,.18); padding: 11px 16px; border-radius: 99px; }
-  .cv-controls button.live { background: var(--red); border-color: var(--red); }
-  /* the checklist becomes a drawer over the camera */
-  .cv-only { display: none; }
-  body.incall .cv-only { display: inline-block; }
-  body.incall #btnCloseDrawer { margin-left: auto; order: 1; border-radius: 99px; padding: 6px 12px; }
-  body.incall .tabs .counts { order: 2; }
-  body.incall main > section.panel { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; height: 78dvh; min-height: 0;
-    border-radius: 18px 18px 0 0; transform: translateY(105%); box-shadow: 0 -10px 40px rgba(0,0,0,.5); }
-  body.incall.drawer-anim main > section.panel { transition: transform .25s ease; }
-  body.incall.drawer main > section.panel { transform: none; }
-  @media (min-width: 900px) {
-    body.incall main > section.panel { left: auto; top: 0; width: 440px; height: 100dvh; border-radius: 0; transform: translateX(105%); }
-    .callview { padding-left: 24px; padding-right: 24px; }
-    .cv-top, .cv-bottom { max-width: 720px; width: 100%; margin: 0 auto; }
-  }
-</style>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171717'/%3E%3Cpath d='M16 7v4m0 10v4M7 16h4m10 0h4' stroke='%23fafafa' stroke-width='2.2' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='none' stroke='%23fafafa' stroke-width='2.2'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="static/styles.css" />
 </head>
 <body>
-<header>
-  <h1>Site Visit <span>Copilot</span></h1>
-  <div class="chips" id="health"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v3m0 12v3M3 12h3m12 0h3"/>
+        <circle cx="12" cy="12" r="4"/>
+      </svg>
+    </div>
+    <h1 class="brand-title">Site Visit <span>Copilot</span></h1>
+  </div>
+
+  <div class="v-sep" aria-hidden="true"></div>
+  <div class="health-chips" id="health" aria-label="Service status"></div>
+
   <div class="spacer"></div>
-  <button id="btnNew">New visit<span class="wide"> (photos + transcript)</span></button>
-  <button id="btnSample">Load sample</button>
-  <button id="btnReport" disabled>Report</button>
-  <button id="btnExport" disabled>Export<span class="wide"> JSON</span></button>
+
+  <div class="topbar-actions">
+    <div class="lang-picker" id="langPicker" title="Voice & UI language">
+      <svg class="lang-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+      <select id="langSelect" class="lang-select" aria-label="Language">
+        <option value="en">English</option>
+        <option value="es">Español</option>
+        <option value="de">Deutsch</option>
+        <option value="fr">Français</option>
+        <option value="pt">Português</option>
+      </select>
+      <svg class="lang-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </div>
+    <button class="btn btn-ghost btn-sm" id="btnSample" type="button" title="Load sample visit" aria-label="Load sample">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+      <span data-i18n="loadSample">Load sample</span>
+    </button>
+    <button class="btn btn-outline btn-sm" id="btnExport" type="button" disabled title="Export checklist JSON" aria-label="Export JSON">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <span data-i18n="exportJson">Export JSON</span>
+    </button>
+    <button class="btn btn-outline btn-sm" id="btnReport" type="button" disabled title="Site visit report" aria-label="Report">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
+      <span data-i18n="report">Report</span>
+    </button>
+    <button class="btn btn-default btn-sm" id="btnNew" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      <span data-i18n="newVisit">New visit</span>
+    </button>
+  </div>
 </header>
 
-<main>
-  <section class="left">
-    <div class="cam">
-      <video id="video" playsinline muted autoplay></video>
-      <div class="hint" id="camHint">Start the camera, then start the call.<br>The copilot walks you through what's still missing.</div>
-      <div class="focus" id="focus"><span id="focusVerb">Now checking</span>: <b id="focusLabel"></b></div>
-      <div class="coach" id="coach"></div>
+<main class="workspace">
+  <!-- Left Column: Live Camera, Voice Feed, Activity -->
+  <section class="col-left" aria-label="Live capture controls">
+    <div class="card cam-card">
+      <div class="cam-stage">
+        <video id="video" playsinline muted autoplay></video>
+        <div class="cam-hint" id="camHint">
+          <div class="cam-hint-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          </div>
+          <div class="cam-hint-title" data-i18n="camPreviewTitle">Camera preview</div>
+          <div class="cam-hint-sub" id="camHintText" data-i18n="camHint">Start the camera, then start the call. The copilot walks you through what is still missing.</div>
+        </div>
+        <div class="focus-pill" id="focus"><span data-i18n="capturing">Capturing</span><b id="focusLabel"></b></div>
+        <div class="cam-live-pill" id="livePill"><span class="pulse-dot"></span><span data-i18n="live">Live</span></div>
+        <div class="coach-toast" id="coach"></div>
+      </div>
+
+      <div class="cam-controls">
+        <button class="btn btn-outline" id="btnCam" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+          <span id="btnCamLabel">Start camera</span>
+        </button>
+        <button class="btn btn-default primary" id="btnCall" type="button">
+          <svg id="btnCallIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+          <span id="btnCallLabel">Start call</span>
+        </button>
+        <button class="btn btn-outline" id="btnSnap" type="button" disabled title="Capture photo now">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="14.31" y1="8" x2="20.05" y2="17.94"/><line x1="9.69" y1="8" x2="21.17" y2="8"/><line x1="7.38" y1="12" x2="13.12" y2="2.06"/><line x1="9.69" y1="16" x2="3.95" y2="6.06"/><line x1="14.31" y1="16" x2="2.83" y2="16"/><line x1="16.62" y1="12" x2="10.88" y2="21.94"/></svg>
+          <span data-i18n="snap">Snap</span>
+        </button>
+      </div>
+
+      <div class="cam-meta">
+        <label class="switch-row">
+          <input type="checkbox" id="watch" class="switch-input" checked />
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+          <span data-i18n="autoCheck">Auto-check camera</span>
+        </label>
+        <select id="camSelect" class="select select-sm" hidden aria-label="Select camera"></select>
+      </div>
     </div>
-    <div class="controls">
-      <button id="btnCam">Start camera</button>
-      <select id="callLang" class="lang" title="Language the agent speaks on the call">
-        <option value="en">English</option><option value="es">Español</option>
-      </select>
-      <button id="btnCall" class="primary">Start call</button>
-      <button id="btnSnap" disabled>Snap photo</button>
-      <label><input type="checkbox" id="watch" checked /> Auto-check camera</label>
-      <select id="camSelect" hidden></select>
+
+    <div class="card captions-card">
+      <div class="card-header">
+        <h2 class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          <span data-i18n="voiceFeed">Voice Feed</span>
+        </h2>
+        <div class="header-pills">
+          <span class="conf-pill" id="voiceBadge" title="Active Gradium native voice">Damon · EN</span>
+          <span class="conf-pill" id="callStatusBadge">Standby</span>
+        </div>
+      </div>
+      <div class="captions-body">
+        <div class="caption-row">
+          <span class="caption-role" data-i18n="roleCopilot">Copilot</span>
+          <div class="caption-text" id="agentLine">—</div>
+        </div>
+        <div class="caption-row">
+          <span class="caption-role" data-i18n="roleOnSite">On site</span>
+          <div class="caption-text muted" id="userLine">—</div>
+        </div>
+      </div>
     </div>
-    <div class="panel">
-      <div class="captions"><div class="agent" id="agentLine">-</div><div class="user" id="userLine"></div></div>
-    </div>
-    <div class="panel" style="flex:1">
-      <div class="tabs"><button class="sel">Activity</button></div>
-      <div class="feed" id="feed"></div>
+
+    <div class="card activity-card">
+      <div class="card-header">
+        <h2 class="card-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span data-i18n="activity">Activity</span>
+        </h2>
+        <span class="conf-pill" id="feedCount">0</span>
+      </div>
+      <div class="feed" id="feed">
+        <div class="feed-empty" data-i18n="waitingActivity">Waiting for visit activity…</div>
+      </div>
     </div>
   </section>
 
-  <section class="panel">
-    <div class="progress"><div id="progressBar"></div></div>
-    <div class="tabs" id="tabs">
-      <button data-tab="checklist" class="sel">Checklist</button>
-      <button data-tab="photos">Photos</button>
-      <button data-tab="transcript">Conversation</button>
-      <div class="counts" id="counts"></div>
-      <button class="cv-only" id="btnCloseDrawer" title="Back to the call">✕</button>
+  <!-- Right Column: Checklist, Photos & Conversation -->
+  <section class="card workspace-card" aria-label="Site visit checklist">
+    <div class="progress-track"><div class="progress-fill" id="progressBar"></div></div>
+
+    <div class="ws-header">
+      <div class="ws-top">
+        <div class="ws-title-group">
+          <h2 class="ws-title" id="visitTitle">Site Visit Checklist</h2>
+          <div class="ws-subtitle">
+            <span id="completionText">Loading checklist…</span>
+            <div class="mini-progress" aria-hidden="true"><div class="mini-progress-bar" id="completionBar"></div></div>
+          </div>
+        </div>
+        <button class="btn btn-outline btn-sm" id="btnAddPhotos" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"/><line x1="16" y1="5" x2="22" y2="5"/><line x1="19" y1="2" x2="19" y2="8"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+          <span data-i18n="addPhotos">Add photos</span>
+        </button>
+        <button class="btn btn-ghost btn-sm cv-only" id="btnCloseDrawer" type="button" aria-label="Back to the call">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="ws-toolbar">
+        <div class="tabs-list" id="tabs" role="tablist">
+          <button class="tab-trigger sel" data-tab="checklist" role="tab" aria-selected="true" type="button">
+            <span data-i18n="tabChecklist">Checklist</span> <span class="tab-count" id="checklistTabCount">0</span>
+          </button>
+          <button class="tab-trigger" data-tab="photos" role="tab" aria-selected="false" type="button">
+            <span data-i18n="tabPhotos">Photos</span> <span class="tab-count" id="photoTabCount">0</span>
+          </button>
+          <button class="tab-trigger" data-tab="transcript" role="tab" aria-selected="false" type="button">
+            <span data-i18n="tabConversation">Conversation</span> <span class="tab-count" id="segTabCount">0</span>
+          </button>
+        </div>
+
+        <div class="counts" id="counts" aria-label="Filter checklist by status"></div>
+      </div>
     </div>
-    <div class="body" id="tab-checklist"><div class="scope" id="scope"></div><div class="flags" id="flags"></div><div id="checklist"></div></div>
-    <div class="body" id="tab-photos" hidden><div class="gallery" id="gallery"></div></div>
-    <div class="body" id="tab-transcript" hidden><div class="seglist" id="segments"></div></div>
+
+    <div class="ws-body" id="tab-checklist">
+      <div class="scope" id="scope"></div>
+      <div class="flags" id="flags"></div>
+      <div id="checklist"></div>
+    </div>
+
+    <div class="ws-body" id="tab-photos" hidden>
+      <div class="gallery" id="gallery"></div>
+    </div>
+
+    <div class="ws-body" id="tab-transcript" hidden>
+      <div class="seglist" id="segments"></div>
+      <div id="segmentsEmpty"></div>
+    </div>
   </section>
 </main>
 
+<!-- shadcn Dialog: New Site Visit -->
+<div class="modal" id="newModal" role="dialog" aria-modal="true" aria-labelledby="newModalTitle">
+  <div class="dialog">
+    <div class="dialog-header">
+      <div>
+        <h3 class="dialog-title" id="newModalTitle" data-i18n="modalTitle">New site visit</h3>
+        <p class="dialog-desc" data-i18n="modalDesc">Upload unsorted site photos and a meeting transcript to pre-fill the checklist, or start an empty live session.</p>
+      </div>
+      <button class="btn btn-ghost btn-icon" id="btnCloseModal" type="button" aria-label="Close dialog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <div class="dialog-body">
+      <div class="field">
+        <span class="field-label" data-i18n="sitePhotos">Site photos</span>
+        <label class="dropzone" id="drop" for="photoInput">
+          <div class="dropzone-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </div>
+          <span class="dropzone-title" data-i18n="dropTitle">Drop photos here or click to browse</span>
+          <span class="dropzone-sub" data-i18n="dropSub">JPEG, PNG, or WebP images from the site</span>
+          <input type="file" id="photoInput" accept="image/*" multiple />
+        </label>
+        <div id="photoCount" class="file-meta"></div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="transcriptInput" data-i18n="meetingTranscript">Meeting transcript</label>
+        <textarea class="textarea" id="transcriptInput" placeholder="Paste the meeting transcript (Speaker: text per line), or attach a .txt file below"></textarea>
+        <div class="file-attach-row">
+          <input class="file-input-native" type="file" id="transcriptFile" accept=".txt,.md,.json" />
+        </div>
+      </div>
+    </div>
+
+    <div class="dialog-footer">
+      <button class="btn btn-ghost btn-sm" id="btnEmpty" type="button" data-i18n="startEmpty">Start empty (live only)</button>
+      <div class="dialog-footer-right">
+        <button class="btn btn-outline btn-sm" id="btnCancel" type="button" data-i18n="cancel">Cancel</button>
+        <button class="btn btn-default btn-sm primary" id="btnAnalyze" type="button" data-i18n="analyzeVisit">Analyze visit</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Lightbox -->
+<div class="modal lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Photo preview">
+  <button class="lightbox-close" id="lightboxClose" type="button" aria-label="Close preview">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+  </button>
+  <div class="lightbox-frame">
+    <img id="lightImg" alt="Site photo preview" />
+  </div>
+</div>
+
+<!-- Full-screen call view: the camera fills the screen; question card, conversation and controls on top -->
 <div class="callview" id="callView">
   <div class="cv-top">
-    <div class="cv-meta"><span class="num" id="cvNum">Starting…</span><span id="cvDone"></span><span class="lang" id="cvLang"></span></div>
-    <div class="cv-label" id="cvLabel">Connecting to your copilot…</div>
+    <div class="cv-meta"><span class="cv-num" id="cvNum"></span><span id="cvDone"></span><span class="cv-lang" id="cvLang"></span></div>
+    <div class="cv-label" id="cvLabel"></div>
     <div class="cv-bar"><div id="cvBar"></div></div>
   </div>
   <div class="cv-bottom">
     <div class="cv-convo" id="cvConvo"></div>
     <div class="cv-controls">
-      <button id="cvChecklist">Checklist</button>
-      <button id="cvSnap">Snap</button>
-      <button id="cvEnd" class="live">End call</button>
+      <button class="btn btn-outline" id="cvChecklist" type="button">Checklist</button>
+      <button class="btn btn-outline" id="cvSnap" type="button" data-i18n="snap">Snap</button>
+      <button class="btn btn-destructive" id="cvEnd" type="button" data-i18n="endCall">End call</button>
     </div>
   </div>
 </div>
 
-<div class="modal" id="newModal">
-  <div class="card">
-    <h3 style="margin:0">New site visit</h3>
-    <div class="drop" id="drop">Drop site photos here or <input type="file" id="photoInput" accept="image/*" multiple /></div>
-    <div id="photoCount" class="conf"></div>
-    <textarea id="transcriptInput" placeholder="Paste the meeting transcript (Speaker: text per line), or attach a .txt"></textarea>
-    <input type="file" id="transcriptFile" accept=".txt,.md,.json" />
-    <div style="display:flex; gap:8px; justify-content:flex-end">
-      <button id="btnEmpty">Start empty (live only)</button>
-      <button id="btnCancel">Cancel</button>
-      <button id="btnAnalyze" class="primary">Analyze visit</button>
-    </div>
-  </div>
+<!-- Site visit report: what was collected, warnings for the planner, hand-off to Reonic -->
+<div class="modal" id="reportModal" role="dialog" aria-modal="true" aria-label="Site visit report">
+  <div class="dialog report-dialog" id="reportCard"></div>
 </div>
-<div class="modal lightbox" id="lightbox"><img id="lightImg" /></div>
-<div class="modal report" id="reportModal"><div class="card" id="reportCard"></div></div>
 
 <script src="static/js/opus-encoder.js"></script>
 <script src="static/js/audio-processor.js"></script>
@@ -270,23 +279,486 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const SID = crypto.randomUUID?.() || Math.random().toString(36).slice(2);
-let schema = null, visit = null, visitId = null, version = -1, editing = null, lastFlash = {};
+let schema = null, visit = null, visitId = null, version = -1, editing = null, statusFilter = "all";
+let droppedFiles = [], camOn = false, camStream = null, ws = null, player = null, callLive = false, isRecording = false, curA = null, curU = null;
+let currentLang = ["en", "es", "de", "fr", "pt"].includes(localStorage.getItem("lang")) ? localStorage.getItem("lang") : "en";
+const schemaCache = {};
+const trCache = { en: {}, es: {}, de: {}, fr: {}, pt: {} };
+let langMeta = {
+  en: { voice_name: "Damon" },
+  es: { voice_name: "Mateo" },
+  de: { voice_name: "Mats" },
+  fr: { voice_name: "Gaspard" },
+  pt: { voice_name: "Caio" },
+};
+let translatingBatch = false;
+
+const I18N = {
+  en: {
+    loadSample: "Load sample", exportJson: "Export JSON", newVisit: "New visit",
+    camPreviewTitle: "Camera preview",
+    camHint: "Start the camera, then start the call. The copilot walks you through what is still missing.",
+    camBlocked: "Camera blocked: allow camera access (needs localhost or HTTPS).",
+    capturing: "Capturing", live: "Live", standby: "Standby",
+    startCam: "Start camera", camOn: "Camera on", startCall: "Start call", endCall: "End call",
+    snap: "Snap", autoCheck: "Auto-check camera", voiceFeed: "Voice Feed",
+    roleCopilot: "Copilot", roleOnSite: "On site", activity: "Activity",
+    waitingActivity: "Waiting for visit activity…", addPhotos: "Add photos",
+    tabChecklist: "Checklist", tabPhotos: "Photos", tabConversation: "Conversation",
+    all: "All", filled: "Filled", missing: "Missing", conflicts: "Conflicts",
+    conflict: "Conflict", needsReview: "Needs review",
+    completion: (f, t, p) => `${f} of ${t} items filled (${p}%)`,
+    noPhotoYet: "No photo yet", photoCount: (n) => `${n} photo${n === 1 ? "" : "s"}`,
+    notAnswered: "Not answered", edit: "Edit", close: "Close", addPhoto: "Add photo",
+    confirmedByYou: "✓ Confirmed by you", selectOption: "Select option…", enterAnswer: "Enter answer…",
+    save: "Save", resetToAi: "Reset to AI", cancel: "Cancel",
+    noFilterTitle: (s) => `No ${s.toLowerCase()} items`,
+    noFilterDesc: "There are currently no checklist items matching this filter.",
+    showAll: "Show all items", analyzing: "Analyzing…",
+    noPhotosTitle: "No photos captured yet",
+    noPhotosDesc: "Upload site photos or snap shots from your live camera to attach visual evidence.",
+    uploadPhotos: "Upload photos", cited: "Cited",
+    noConvTitle: "No conversation recorded",
+    noConvDesc: "Start a live call or upload a transcript in New visit to capture verbatim quotes.",
+    modalTitle: "New site visit",
+    modalDesc: "Upload unsorted site photos and a meeting transcript to pre-fill the checklist, or start an empty live session.",
+    sitePhotos: "Site photos", dropTitle: "Drop photos here or click to browse",
+    dropSub: "JPEG, PNG, or WebP images from the site", meetingTranscript: "Meeting transcript",
+    transcriptPlaceholder: "Paste the meeting transcript (Speaker: text per line), or attach a .txt file below",
+    startEmpty: "Start empty (live only)", analyzeVisit: "Analyze visit",
+    photosSelected: (n) => `${n} photo${n === 1 ? "" : "s"} selected`,
+    savedTo: (x) => `Saved → ${x}`, noKey: "no key",
+  },
+  es: {
+    loadSample: "Cargar ejemplo", exportJson: "Exportar JSON", newVisit: "Nueva visita",
+    camPreviewTitle: "Vista previa de cámara",
+    camHint: "Inicia la cámara y luego la llamada. El copiloto te guiará por lo que falta.",
+    camBlocked: "Cámara bloqueada: permite el acceso a la cámara (requiere localhost o HTTPS).",
+    capturing: "Capturando", live: "En vivo", standby: "En espera",
+    startCam: "Iniciar cámara", camOn: "Cámara activa", startCall: "Iniciar llamada", endCall: "Finalizar",
+    snap: "Foto", autoCheck: "Auto-revisar cámara", voiceFeed: "Voz en directo",
+    roleCopilot: "Copiloto", roleOnSite: "En sitio", activity: "Actividad",
+    waitingActivity: "Esperando actividad de la visita…", addPhotos: "Añadir fotos",
+    tabChecklist: "Lista", tabPhotos: "Fotos", tabConversation: "Conversación",
+    all: "Todos", filled: "Completados", missing: "Faltan", conflicts: "Conflictos",
+    conflict: "Conflicto", needsReview: "Revisar",
+    completion: (f, t, p) => `${f} de ${t} puntos completados (${p}%)`,
+    noPhotoYet: "Sin foto todavía", photoCount: (n) => `${n} foto${n === 1 ? "" : "s"}`,
+    notAnswered: "Sin responder", edit: "Editar", close: "Cerrar", addPhoto: "Añadir foto",
+    confirmedByYou: "✓ Confirmado por ti", selectOption: "Seleccionar opción…", enterAnswer: "Escribir respuesta…",
+    save: "Guardar", resetToAi: "Restaurar IA", cancel: "Cancelar",
+    noFilterTitle: (s) => `Sin elementos en «${s.toLowerCase()}»`,
+    noFilterDesc: "Actualmente no hay elementos de la lista que coincidan con este filtro.",
+    showAll: "Mostrar todos", analyzing: "Analizando…",
+    noPhotosTitle: "Aún no hay fotos",
+    noPhotosDesc: "Sube fotos del sitio o captura imágenes con la cámara en directo como evidencia.",
+    uploadPhotos: "Subir fotos", cited: "Citado",
+    noConvTitle: "Sin conversación registrada",
+    noConvDesc: "Inicia una llamada en vivo o sube una transcripción en Nueva visita para registrar citas.",
+    modalTitle: "Nueva visita técnica",
+    modalDesc: "Sube fotos sin ordenar y una transcripción para rellenar la lista, o inicia una sesión en directo vacía.",
+    sitePhotos: "Fotos del sitio", dropTitle: "Arrastra fotos aquí o haz clic para elegir",
+    dropSub: "Imágenes JPEG, PNG o WebP del sitio", meetingTranscript: "Transcripción de la visita",
+    transcriptPlaceholder: "Pega la transcripción (Hablante: texto por línea), o adjunta un archivo .txt abajo",
+    startEmpty: "Empezar vacío (solo en vivo)", analyzeVisit: "Analizar visita",
+    photosSelected: (n) => `${n} foto${n === 1 ? "" : "s"} seleccionada${n === 1 ? "" : "s"}`,
+    savedTo: (x) => `Guardado → ${x}`, noKey: "sin clave",
+  },
+  de: {
+    loadSample: "Beispiel laden", exportJson: "JSON exportieren", newVisit: "Neuer Besuch",
+    camPreviewTitle: "Kameravorschau",
+    camHint: "Starte die Kamera und dann den Anruf. Der Copilot führt dich durch fehlende Punkte.",
+    camBlocked: "Kamera blockiert: bitte Kamerazugriff erlauben (localhost oder HTTPS erforderlich).",
+    capturing: "Aufnahme", live: "Live", standby: "Bereit",
+    startCam: "Kamera starten", camOn: "Kamera an", startCall: "Anruf starten", endCall: "Beenden",
+    snap: "Foto", autoCheck: "Kamera automatisch prüfen", voiceFeed: "Sprachausgabe",
+    roleCopilot: "Copilot", roleOnSite: "Vor Ort", activity: "Aktivität",
+    waitingActivity: "Warte auf Aktivität…", addPhotos: "Fotos hinzufügen",
+    tabChecklist: "Checkliste", tabPhotos: "Fotos", tabConversation: "Gespräch",
+    all: "Alle", filled: "Ausgefüllt", missing: "Offen", conflicts: "Konflikte",
+    conflict: "Konflikt", needsReview: "Prüfen",
+    completion: (f, t, p) => `${f} von ${t} Punkten ausgefüllt (${p}%)`,
+    noPhotoYet: "Noch kein Foto", photoCount: (n) => `${n} Foto${n === 1 ? "" : "s"}`,
+    notAnswered: "Nicht beantwortet", edit: "Bearbeiten", close: "Schließen", addPhoto: "Foto hinzufügen",
+    confirmedByYou: "✓ Von dir bestätigt", selectOption: "Option wählen…", enterAnswer: "Antwort eingeben…",
+    save: "Speichern", resetToAi: "Auf KI zurücksetzen", cancel: "Abbrechen",
+    noFilterTitle: (s) => `Keine Einträge unter „${s}“`,
+    noFilterDesc: "Derzeit entsprechen keine Checklistenpunkte diesem Filter.",
+    showAll: "Alle anzeigen", analyzing: "Wird analysiert…",
+    noPhotosTitle: "Noch keine Fotos",
+    noPhotosDesc: "Lade Fotos hoch oder mache Aufnahmen über die Live-Kamera als Nachweis.",
+    uploadPhotos: "Fotos hochladen", cited: "Zitiert",
+    noConvTitle: "Kein Gespräch aufgezeichnet",
+    noConvDesc: "Starte einen Live-Anruf oder lade ein Transkript unter Neuer Besuch hoch.",
+    modalTitle: "Neuer Vor-Ort-Termin",
+    modalDesc: "Lade unsortierte Fotos und ein Transkript hoch, oder starte eine leere Live-Sitzung.",
+    sitePhotos: "Vor-Ort-Fotos", dropTitle: "Fotos hier ablegen oder auswählen",
+    dropSub: "JPEG-, PNG- oder WebP-Bilder vom Einsatzort", meetingTranscript: "Gesprächsprotokoll",
+    transcriptPlaceholder: "Transkript einfügen (Sprecher: Text pro Zeile) oder .txt-Datei anhängen",
+    startEmpty: "Leer starten (nur Live)", analyzeVisit: "Besuch analysieren",
+    photosSelected: (n) => `${n} Foto${n === 1 ? "" : "s"} ausgewählt`,
+    savedTo: (x) => `Gespeichert → ${x}`, noKey: "kein Schlüssel",
+  },
+  fr: {
+    loadSample: "Exemple", exportJson: "Exporter JSON", newVisit: "Nouvelle visite",
+    camPreviewTitle: "Aperçu caméra",
+    camHint: "Démarrez la caméra puis l’appel. Le copilote vous guide pour compléter ce qui manque.",
+    camBlocked: "Caméra bloquée : autorisez l’accès à la caméra (localhost ou HTTPS requis).",
+    capturing: "Capture", live: "En direct", standby: "En attente",
+    startCam: "Activer caméra", camOn: "Caméra active", startCall: "Lancer l’appel", endCall: "Terminer",
+    snap: "Photo", autoCheck: "Vérification auto", voiceFeed: "Flux vocal",
+    roleCopilot: "Copilote", roleOnSite: "Sur place", activity: "Activité",
+    waitingActivity: "En attente d’activité…", addPhotos: "Ajouter photos",
+    tabChecklist: "Checklist", tabPhotos: "Photos", tabConversation: "Conversation",
+    all: "Tout", filled: "Remplis", missing: "Manquants", conflicts: "Conflits",
+    conflict: "Conflit", needsReview: "À vérifier",
+    completion: (f, t, p) => `${f} sur ${t} éléments remplis (${p}%)`,
+    noPhotoYet: "Pas encore de photo", photoCount: (n) => `${n} photo${n === 1 ? "" : "s"}`,
+    notAnswered: "Sans réponse", edit: "Modifier", close: "Fermer", addPhoto: "Ajouter photo",
+    confirmedByYou: "✓ Confirmé par vous", selectOption: "Choisir une option…", enterAnswer: "Saisir une réponse…",
+    save: "Enregistrer", resetToAi: "Réinitialiser IA", cancel: "Annuler",
+    noFilterTitle: (s) => `Aucun élément « ${s.toLowerCase()} »`,
+    noFilterDesc: "Aucun élément de la checklist ne correspond actuellement à ce filtre.",
+    showAll: "Tout afficher", analyzing: "Analyse…",
+    noPhotosTitle: "Aucune photo capturée",
+    noPhotosDesc: "Importez des photos du site ou capturez-en via la caméra en direct.",
+    uploadPhotos: "Importer des photos", cited: "Cité",
+    noConvTitle: "Aucune conversation enregistrée",
+    noConvDesc: "Lancez un appel en direct ou importez une transcription dans Nouvelle visite.",
+    modalTitle: "Nouvelle visite technique",
+    modalDesc: "Importez des photos et une transcription pour pré-remplir la checklist, ou démarrez une session en direct.",
+    sitePhotos: "Photos du site", dropTitle: "Déposez des photos ici ou cliquez pour parcourir",
+    dropSub: "Images JPEG, PNG ou WebP du site", meetingTranscript: "Transcription de la visite",
+    transcriptPlaceholder: "Collez la transcription (Interlocuteur : texte par ligne), ou joignez un fichier .txt",
+    startEmpty: "Démarrer vide (direct)", analyzeVisit: "Analyser la visite",
+    photosSelected: (n) => `${n} photo${n === 1 ? "" : "s"} sélectionnée${n === 1 ? "" : "s"}`,
+    savedTo: (x) => `Enregistré → ${x}`, noKey: "sans clé",
+  },
+  pt: {
+    loadSample: "Carregar exemplo", exportJson: "Exportar JSON", newVisit: "Nova visita",
+    camPreviewTitle: "Pré-visualização",
+    camHint: "Ative a câmara e inicie a chamada. O copiloto orienta-o pelo que ainda falta.",
+    camBlocked: "Câmara bloqueada: permita o acesso à câmara (requer localhost ou HTTPS).",
+    capturing: "Capturando", live: "Ao vivo", standby: "Em espera",
+    startCam: "Ativar câmara", camOn: "Câmara ativa", startCall: "Iniciar chamada", endCall: "Encerrar",
+    snap: "Foto", autoCheck: "Verificar câmara auto", voiceFeed: "Áudio ao vivo",
+    roleCopilot: "Copiloto", roleOnSite: "No local", activity: "Atividade",
+    waitingActivity: "Aguardando atividade da visita…", addPhotos: "Adicionar fotos",
+    tabChecklist: "Checklist", tabPhotos: "Fotos", tabConversation: "Conversa",
+    all: "Todos", filled: "Preenchidos", missing: "Em falta", conflicts: "Conflitos",
+    conflict: "Conflito", needsReview: "Revisar",
+    completion: (f, t, p) => `${f} de ${t} itens preenchidos (${p}%)`,
+    noPhotoYet: "Sem foto ainda", photoCount: (n) => `${n} foto${n === 1 ? "" : "s"}`,
+    notAnswered: "Sem resposta", edit: "Editar", close: "Fechar", addPhoto: "Adicionar foto",
+    confirmedByYou: "✓ Confirmado por si", selectOption: "Selecionar opção…", enterAnswer: "Escrever resposta…",
+    save: "Guardar", resetToAi: "Restaurar IA", cancel: "Cancelar",
+    noFilterTitle: (s) => `Nenhum item em "${s.toLowerCase()}"`,
+    noFilterDesc: "Não existem atualmente itens da checklist que correspondam a este filtro.",
+    showAll: "Mostrar todos", analyzing: "A analisar…",
+    noPhotosTitle: "Ainda sem fotos",
+    noPhotosDesc: "Carregue fotos do local ou tire fotografias com a câmara ao vivo como evidência.",
+    uploadPhotos: "Carregar fotos", cited: "Citado",
+    noConvTitle: "Sem conversa registada",
+    noConvDesc: "Inicie uma chamada ao vivo ou carregue uma transcrição em Nova visita.",
+    modalTitle: "Nova visita técnica",
+    modalDesc: "Carregue fotos e uma transcrição para preencher a checklist, ou inicie uma sessão ao vivo vazia.",
+    sitePhotos: "Fotos do local", dropTitle: "Arraste fotos para aqui ou clique para escolher",
+    dropSub: "Imagens JPEG, PNG ou WebP do local", meetingTranscript: "Transcrição da visita",
+    transcriptPlaceholder: "Cole a transcrição (Orador: texto por linha) ou anexe um ficheiro .txt abaixo",
+    startEmpty: "Começar vazio (ao vivo)", analyzeVisit: "Analisar visita",
+    photosSelected: (n) => `${n} foto${n === 1 ? "" : "s"} selecionada${n === 1 ? "" : "s"}`,
+    savedTo: (x) => `Guardado → ${x}`, noKey: "sem chave",
+  },
+};
+
+
+// Strings for the guided call, codes, project scope and report. Templates use {name} slots: tf(key, {...}).
+const I18N_X = {
+ "en": {
+  "report": "Report",
+  "notPossible": "Not possible",
+  "thisProject": "This project:",
+  "questionOf": "Question {n} of {total}",
+  "nDone": "{n} done",
+  "connecting": "Connecting to your copilot…",
+  "starting": "Starting…",
+  "checklistOf": "Checklist {a}/{b}",
+  "showMe": "Show me",
+  "nowChecking": "Now checking",
+  "reportTitle": "Site visit report",
+  "questionsDone": "{d} of {total} questions done",
+  "summary": "Summary",
+  "forPlanner": "For the planner",
+  "answersHeading": "Answers (code = Reonic checklist id)",
+  "question": "Question",
+  "answer": "Answer",
+  "statusCol": "Status",
+  "evidence": "Evidence",
+  "noWarnings": "No warnings.",
+  "sendToReonic": "Send to Reonic",
+  "printPdf": "Print / PDF",
+  "readyForReonic": "Ready for Reonic: {n} answers",
+  "demoNote": "Demo mode (no REONIC_WEBHOOK_URL set). This is the payload, keyed by Reonic's item and part ids:",
+  "sentN": "Sent {n} answers to Reonic.",
+  "reonicAnswered": "Reonic answered {s}.",
+  "sendFailed": "Sending failed.",
+  "photoSaved": "photo saved",
+  "copied": "copied",
+  "needHuman": "need a human",
+  "confirmed": "confirmed by user"
+ },
+ "es": {
+  "report": "Informe",
+  "notPossible": "No posible",
+  "thisProject": "Este proyecto:",
+  "questionOf": "Pregunta {n} de {total}",
+  "nDone": "{n} hechas",
+  "connecting": "Conectando con tu copiloto…",
+  "starting": "Iniciando…",
+  "checklistOf": "Checklist {a}/{b}",
+  "showMe": "Muéstrame",
+  "nowChecking": "Revisando",
+  "reportTitle": "Informe de la visita",
+  "questionsDone": "{d} de {total} preguntas hechas",
+  "summary": "Resumen",
+  "forPlanner": "Para el planificador",
+  "answersHeading": "Respuestas (código = id del checklist de Reonic)",
+  "question": "Pregunta",
+  "answer": "Respuesta",
+  "statusCol": "Estado",
+  "evidence": "Evidencia",
+  "noWarnings": "Sin avisos.",
+  "sendToReonic": "Enviar a Reonic",
+  "printPdf": "Imprimir / PDF",
+  "readyForReonic": "Listo para Reonic: {n} respuestas",
+  "demoNote": "Modo demo (sin REONIC_WEBHOOK_URL). Este es el contenido, con los ids de Reonic:",
+  "sentN": "{n} respuestas enviadas a Reonic.",
+  "reonicAnswered": "Reonic respondió {s}.",
+  "sendFailed": "Error al enviar.",
+  "photoSaved": "foto guardada",
+  "copied": "copiado",
+  "needHuman": "necesitan revisión",
+  "confirmed": "confirmado por el usuario"
+ },
+ "de": {
+  "report": "Bericht",
+  "notPossible": "Nicht möglich",
+  "thisProject": "Dieses Projekt:",
+  "questionOf": "Frage {n} von {total}",
+  "nDone": "{n} erledigt",
+  "connecting": "Verbinde mit deinem Copilot…",
+  "starting": "Starte…",
+  "checklistOf": "Checkliste {a}/{b}",
+  "showMe": "Zeig mir",
+  "nowChecking": "Jetzt",
+  "reportTitle": "Bericht zum Vor-Ort-Termin",
+  "questionsDone": "{d} von {total} Fragen erledigt",
+  "summary": "Zusammenfassung",
+  "forPlanner": "Für die Planung",
+  "answersHeading": "Antworten (Code = Reonic-Checklisten-ID)",
+  "question": "Frage",
+  "answer": "Antwort",
+  "statusCol": "Status",
+  "evidence": "Nachweis",
+  "noWarnings": "Keine Warnungen.",
+  "sendToReonic": "An Reonic senden",
+  "printPdf": "Drucken / PDF",
+  "readyForReonic": "Bereit für Reonic: {n} Antworten",
+  "demoNote": "Demo-Modus (keine REONIC_WEBHOOK_URL). Das sind die Daten, mit Reonics IDs:",
+  "sentN": "{n} Antworten an Reonic gesendet.",
+  "reonicAnswered": "Reonic antwortete {s}.",
+  "sendFailed": "Senden fehlgeschlagen.",
+  "photoSaved": "Foto gespeichert",
+  "copied": "kopiert",
+  "needHuman": "zu prüfen",
+  "confirmed": "vom Nutzer bestätigt"
+ },
+ "fr": {
+  "report": "Rapport",
+  "notPossible": "Impossible",
+  "thisProject": "Ce projet :",
+  "questionOf": "Question {n} sur {total}",
+  "nDone": "{n} faites",
+  "connecting": "Connexion à votre copilote…",
+  "starting": "Démarrage…",
+  "checklistOf": "Checklist {a}/{b}",
+  "showMe": "Montrez-moi",
+  "nowChecking": "En cours",
+  "reportTitle": "Rapport de visite",
+  "questionsDone": "{d} sur {total} questions faites",
+  "summary": "Résumé",
+  "forPlanner": "Pour le planificateur",
+  "answersHeading": "Réponses (code = id de la checklist Reonic)",
+  "question": "Question",
+  "answer": "Réponse",
+  "statusCol": "Statut",
+  "evidence": "Preuve",
+  "noWarnings": "Aucun avertissement.",
+  "sendToReonic": "Envoyer à Reonic",
+  "printPdf": "Imprimer / PDF",
+  "readyForReonic": "Prêt pour Reonic : {n} réponses",
+  "demoNote": "Mode démo (pas de REONIC_WEBHOOK_URL). Voici les données, avec les ids Reonic :",
+  "sentN": "{n} réponses envoyées à Reonic.",
+  "reonicAnswered": "Reonic a répondu {s}.",
+  "sendFailed": "Échec de l'envoi.",
+  "photoSaved": "photo enregistrée",
+  "copied": "copié",
+  "needHuman": "à vérifier",
+  "confirmed": "confirmé par l'utilisateur"
+ },
+ "pt": {
+  "report": "Relatório",
+  "notPossible": "Não possível",
+  "thisProject": "Este projeto:",
+  "questionOf": "Pergunta {n} de {total}",
+  "nDone": "{n} feitas",
+  "connecting": "Ligando ao seu copiloto…",
+  "starting": "Iniciando…",
+  "checklistOf": "Checklist {a}/{b}",
+  "showMe": "Mostre-me",
+  "nowChecking": "Verificando",
+  "reportTitle": "Relatório da visita",
+  "questionsDone": "{d} de {total} perguntas feitas",
+  "summary": "Resumo",
+  "forPlanner": "Para o planejador",
+  "answersHeading": "Respostas (código = id da checklist Reonic)",
+  "question": "Pergunta",
+  "answer": "Resposta",
+  "statusCol": "Estado",
+  "evidence": "Evidência",
+  "noWarnings": "Sem avisos.",
+  "sendToReonic": "Enviar à Reonic",
+  "printPdf": "Imprimir / PDF",
+  "readyForReonic": "Pronto para a Reonic: {n} respostas",
+  "demoNote": "Modo demo (sem REONIC_WEBHOOK_URL). Estes são os dados, com os ids da Reonic:",
+  "sentN": "{n} respostas enviadas à Reonic.",
+  "reonicAnswered": "A Reonic respondeu {s}.",
+  "sendFailed": "Falha ao enviar.",
+  "photoSaved": "foto guardada",
+  "copied": "copiado",
+  "needHuman": "a rever",
+  "confirmed": "confirmado pelo utilizador"
+ }
+};
+for (const [l, v] of Object.entries(I18N_X)) Object.assign(I18N[l] || (I18N[l] = {}), v);
+const tf = (key, vars = {}) => String(t(key)).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+const t = (key) => (I18N[currentLang] || I18N.en)[key] ?? I18N.en[key];
+const tr = (text) => {
+  if (!text || currentLang === "en") return text;
+  return (trCache[currentLang] && trCache[currentLang][text]) || text;
+};
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fmt = (v) => Array.isArray(v) ? v.join(", ") : (v ?? "");
 
+function applyI18n() {
+  document.documentElement.lang = currentLang;
+  $("langSelect").value = currentLang;
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const val = t(el.dataset.i18n);
+    if (typeof val === "string") el.textContent = val;
+  });
+  $("transcriptInput").placeholder = t("transcriptPlaceholder");
+  $("btnCamLabel").textContent = camOn ? t("camOn") : t("startCam");
+  $("btnCallLabel").textContent = callLive ? t("endCall") : t("startCall");
+  $("callStatusBadge").textContent = callLive ? t("live") : t("standby");
+  const voice = langMeta[currentLang]?.voice_name || "Voice";
+  $("voiceBadge").textContent = `${voice} · ${currentLang.toUpperCase()}`;
+  if (droppedFiles.length) $("photoCount").textContent = t("photosSelected")(droppedFiles.length);
+  if (schema?.title) $("visitTitle").textContent = schema.title;
+}
+
+async function loadSchemaForLang(lang) {
+  if (schemaCache[lang]) {
+    schema = schemaCache[lang];
+    return;
+  }
+  $("langPicker").classList.add("loading");
+  try {
+    const s = await fetch(`api/schema?lang=${encodeURIComponent(lang)}`).then((r) => r.json());
+    schemaCache[lang] = s;
+    if (currentLang === lang) schema = s;
+  } finally {
+    $("langPicker").classList.remove("loading");
+  }
+}
+
+async function ensureDynamicTranslations(s) {
+  if (!s || currentLang === "en" || translatingBatch) return;
+  const cache = trCache[currentLang] || (trCache[currentLang] = {});
+  const needed = new Set();
+  for (const f of s.result?.flags || []) if (f.text && !cache[f.text]) needed.add(f.text);
+  for (const r of Object.values(s.result?.items || {})) if (r.note && !cache[r.note]) needed.add(r.note);
+  for (const p of s.photos || []) {
+    if (p.caption && !cache[p.caption]) needed.add(p.caption);
+    for (const iss of p.quality?.issues || []) if (iss && !cache[iss]) needed.add(iss);
+  }
+  if (!needed.size) return;
+  translatingBatch = true;
+  const langAtStart = currentLang;
+  try {
+    const res = await fetch("api/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lang: langAtStart, texts: [...needed] }),
+    }).then((r) => r.json());
+    Object.assign(trCache[langAtStart], res.translations || {});
+    if (currentLang === langAtStart && visit) render(visit);
+  } catch {}
+  finally { translatingBatch = false; }
+}
+
+async function setLanguage(lang, { notifyWs = true } = {}) {
+  if (!I18N[lang]) lang = "en";
+  const changed = lang !== currentLang;
+  currentLang = lang;
+  localStorage.setItem("lang", lang);
+  applyI18n();
+  // Restart an active call cleanly so Gradium STT, native TTS voice, and Gemini
+  // conversation history all run 100% in the new language (keeping the same visit).
+  if (changed && callLive) {
+    langSwitching = true;  // the call restarts in the new language: keep the full-screen view and conversation
+    endCall();
+    setTimeout(() => startCall(), 250);
+  }
+  await loadSchemaForLang(lang);
+  applyI18n();
+  if (visit) {
+    render(visit);
+    await ensureDynamicTranslations(visit);
+  }
+}
+
+const ICONS = {
+  phone: `<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>`,
+  phoneOff: `<path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="22" y1="2" x2="2" y2="22"/>`,
+  alertHigh: `<svg class="flag-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+  alertMed: `<svg class="flag-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+  alertLow: `<svg class="flag-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`,
+  chevron: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`,
+  note: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+};
+
 // ── boot ────────────────────────────────────────────────────────────────
 (async function boot() {
-  schema = await fetch("api/schema").then((r) => r.json());
+  applyI18n();
+  try {
+    const langsRes = await fetch("api/languages").then((r) => r.json());
+    for (const l of langsRes.languages || []) langMeta[l.code] = l;
+  } catch {}
+  await loadSchemaForLang(currentLang);
+  applyI18n();
   const h = await fetch("api/health").then((r) => r.json());
   $("health").innerHTML = [["Gemini", h.gemini], ["Gradium", h.gradium], ["Tavily", h.tavily]]
-    .map(([n, ok]) => `<span class="chip ${ok ? "ok" : ""}">${n}${ok ? "" : " · no key"}</span>`).join("");
+    .map(([n, ok]) => `<span class="health-chip ${ok ? "ok" : ""}"><span class="dot"></span>${n}${ok ? "" : " · " + t("noKey")}</span>`).join("");
   const saved = localStorage.getItem("visitId");
   if (saved) { const r = await fetch(`api/visits/${saved}`); if (r.ok) return adopt(await r.json()); }
   adopt(await fetch("api/visits/empty", { method: "POST" }).then((r) => r.json()));
 })();
 
+$("langSelect").onchange = (e) => setLanguage(e.target.value, { notifyWs: true });
+
 function adopt(state) {
-  visitId = state.id; localStorage.setItem("visitId", visitId); version = -1;
+  visitId = state.id; localStorage.setItem("visitId", visitId); version = -1; editing = null; statusFilter = "all";
   $("btnExport").disabled = false; $("btnReport").disabled = false; render(state);
 }
 setInterval(async () => {
@@ -305,105 +777,190 @@ function renderProgress(p) {
   $("progressBar").style.width = (p?.stage === "photos" ? pct : 0) + "%";
 }
 function statusClass(s) { return s === "needs human" ? "s-needs" : s === "not possible" ? "s-np" : "s-" + s; }
-let currentItem = null;  // the item the agent is asking about right now
+function statusLabel(s) {
+  return ({ filled: t("filled"), missing: t("missing"), conflict: t("conflict"), "needs human": t("needsReview"), "not possible": t("notPossible") }[s]) || s;
+}
+function fmtDisplayValue(it, v) {
+  const labels = it.option_labels || {};
+  if (Array.isArray(v)) return v.map((x) => labels[x] || x).join(", ");
+  return labels[v] || (v ?? "");
+}
 
 function render(s) {
+  if (!schema) return;
   const prev = visit?.result?.items || {};
   visit = s; version = s.version;
   renderProgress(s.progress);
-  const c = s.counts || {};
-  $("counts").innerHTML = `<span><b>${c.filled || 0}</b> filled</span><span><b>${c.missing || 0}</b> missing</span>` +
-    `<span><b style="color:var(--red)">${c.conflict || 0}</b> conflicts</span><span><b style="color:var(--amber)">${c["needs human"] || 0}</b> need you</span>` +
-    (c["not possible"] ? `<span><b style="color:var(--blue)">${c["not possible"]}</b> not possible</span>` : "");
-  $("flags").innerHTML = (s.result.flags || []).map((f) =>
-    `<div class="flag ${f.level}" data-item="${esc(f.item_id || "")}">${esc(f.text)}<small>${esc(f.source || "")}</small></div>`).join("");
+
   const items = s.result.items || {};
-  renderScope(s);
+  const totalItems = Object.keys(items).length;
+  const c = s.counts || {};
+  const filledCount = c.filled || 0;
+  const pctDone = totalItems ? Math.round((filledCount / totalItems) * 100) : 0;
+
+  $("completionText").textContent = t("completion")(filledCount, totalItems, pctDone);
+  $("completionBar").style.width = `${pctDone}%`;
+  $("checklistTabCount").textContent = totalItems;
+  $("photoTabCount").textContent = (s.photos || []).length;
+  $("segTabCount").textContent = (s.segments || []).length;
+
+  const filterBtns = [
+    ["all", t("all"), totalItems, ""],
+    ["filled", t("filled"), c.filled || 0, "filled"],
+    ["missing", t("missing"), c.missing || 0, "missing"],
+    ["conflict", t("conflicts"), c.conflict || 0, "conflict"],
+    ["needs human", t("needsReview"), c["needs human"] || 0, "needs"],
+    ...(c["not possible"] ? [["not possible", t("notPossible"), c["not possible"], "np"]] : []),
+  ];
+  $("counts").innerHTML = filterBtns.map(([key, label, num, dot]) =>
+    `<button type="button" class="stat-pill ${statusFilter === key ? "active" : ""}" data-filter="${key}">` +
+    `${dot ? `<span class="s-dot ${dot}"></span>` : ""}<b>${num}</b> ${esc(label)}</button>`
+  ).join("");
+
+  $("flags").innerHTML = (s.result.flags || []).map((f) => {
+    const icon = f.level === "high" ? ICONS.alertHigh : (f.level === "medium" ? ICONS.alertMed : ICONS.alertLow);
+    const jump = f.item_id ? ICONS.chevron : "";
+    return `<div class="flag ${esc(f.level)}" data-item="${esc(f.item_id || "")}">${icon}` +
+      `<div class="flag-content">${esc(tr(f.text))}</div>` +
+      `<div class="flag-meta">${f.source ? `<span class="flag-source">${esc(f.source)}</span>` : ""}${jump}</div></div>`;
+  }).join("");
+
   let html = "";
+  let renderedRows = 0;
   for (const b of schema.blocks) for (const seg of b.segments) {
-    const rows = seg.items.filter((i) => items[i.id]);
+    const allRows = seg.items.filter((i) => items[i.id]);
+    const rows = statusFilter === "all" ? allRows : allRows.filter((i) => items[i.id].status === statusFilter);
     if (!rows.length) continue;
-    html += `<div class="seg"><h3>${esc(seg.title)}</h3>`;
+    renderedRows += rows.length;
+    const segFilled = allRows.filter((i) => items[i.id].status === "filled").length;
+    html += `<div class="seg"><div class="seg-header"><h3>${esc(seg.title)}</h3><span class="seg-tally">${segFilled} / ${allRows.length}</span></div><div class="seg-group">`;
     for (const it of rows) html += itemHtml(it, items[it.id]);
-    html += `</div>`;
+    html += `</div></div>`;
   }
-  if (editing) { /* keep the open editor stable while polling */ }
+  if (!renderedRows && statusFilter !== "all") {
+    html = `<div class="empty-state"><div class="empty-title">${esc(t("noFilterTitle")(statusLabel(statusFilter)))}</div>` +
+      `<div class="empty-desc">${esc(t("noFilterDesc"))}</div>` +
+      `<button class="btn btn-outline btn-sm" type="button" data-filter="all">${esc(t("showAll"))}</button></div>`;
+  }
   $("checklist").innerHTML = html;
+  renderScope(s);
+
   for (const [id, r] of Object.entries(items)) {
     const before = prev[id];
     if (before && (JSON.stringify(before.value) !== JSON.stringify(r.value) || before.status !== r.status)) flash(id);
     // during a call, every answer that lands in the checklist shows up in the conversation
     if (callLive && before && before.status !== r.status && (r.status === "filled" || r.status === "not possible")) {
-      const it = findItem(id), label = (it?.label || id).replace(/^Photo: /, "Photo of ");
-      if (r.status === "filled") sysBubble(`✓ ${label}: ${it?.type === "image" ? "photo saved" : fmt(r.value)}`);
-      else sysBubble(`${label}: not possible (${(r.note || "").replace(/^Not possible on site: /, "")})`, true);
+      const it = findItem(id), label = it?.label || id;
+      if (r.status === "filled") sysBubble(`✓ ${label}: ${it?.type === "image" ? t("photoSaved") : fmtDisplayValue(it || {}, r.value)}`);
+      else sysBubble(`${label}: ${t("notPossible")} (${tr((r.note || "").replace(/^Not possible on site: /, ""))})`, true);
     }
   }
   const asked = Object.keys(items).filter((id) => findItem(id)?.type !== "signature");  // same count as "Question n of N"
   const answered = asked.filter((id) => ["filled", "not possible"].includes(items[id].status)).length;
-  $("cvChecklist").textContent = `Checklist ${answered}/${asked.length}`;
+  $("cvChecklist").textContent = tf("checklistOf", { a: answered, b: asked.length });
   if (editing) document.querySelector(`.item[data-id="${editing}"]`)?.classList.add("editing");
   if (currentItem && callLive) document.querySelector(`.item[data-id="${currentItem}"]`)?.classList.add("current");
-  $("gallery").innerHTML = s.photos.map((p) => {
-    const bad = p.quality && p.quality.usable === false;
-    return `<figure><img src="api/visits/${visitId}/photos/${encodeURIComponent(p.name)}" data-zoom />` +
-      `<figcaption>${esc(p.name)}${p.source === "live" ? " · live" : ""}<br>${esc(p.caption || "analyzing…")}` +
-      `${bad ? `<br><span class="bad">${esc((p.quality.issues || []).join(", "))}</span>` : ""}</figcaption></figure>`;
-  }).join("") || `<div class="conf">No photos yet.</div>`;
-  const cited = new Set(Object.values(items).flatMap((r) => r.evidence.filter((e) => e.type === "transcript").map((e) => e.segment)));
-  $("segments").innerHTML = s.segments.map((g) =>
-    `<div id="seg-${g.idx}" class="${cited.has(g.idx) ? "cited" : ""} ${g.source === "live" ? "live" : ""}"><span class="n">#${g.idx}</span>` +
-    `${g.speaker ? `<span class="sp">${esc(g.speaker)}:</span>` : ""}${esc(g.text)}</div>`).join("") || `<div class="conf">No conversation yet.</div>`;
-  $("feed").innerHTML = s.events.slice().reverse().map((e) => `<div class="${e.kind}">${esc(e.text)}</div>`).join("");
+
+  if ((s.photos || []).length) {
+    $("gallery").innerHTML = s.photos.map((p) => {
+      const bad = p.quality && p.quality.usable === false;
+      const issuesText = (p.quality?.issues || []).map((iss) => tr(iss)).join(", ");
+      return `<figure class="photo-card"><div class="photo-thumb"><img src="api/visits/${visitId}/photos/${encodeURIComponent(p.name)}" alt="${esc(p.name)}" data-zoom />` +
+        `${p.source === "live" ? `<span class="photo-live-tag">${esc(t("live"))}</span>` : ""}</div>` +
+        `<figcaption><div class="photo-name" title="${esc(p.name)}">${esc(p.name)}</div>` +
+        `<div class="photo-caption">${esc(p.caption ? tr(p.caption) : t("analyzing"))}</div>` +
+        `${bad ? `<div class="photo-issues">${esc(issuesText)}</div>` : ""}</figcaption></figure>`;
+    }).join("");
+  } else {
+    $("gallery").innerHTML = `<div class="empty-state" style="grid-column: 1 / -1">` +
+      `<div class="empty-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></div>` +
+      `<div class="empty-title">${esc(t("noPhotosTitle"))}</div>` +
+      `<div class="empty-desc">${esc(t("noPhotosDesc"))}</div>` +
+      `<button class="btn btn-outline btn-sm" type="button" data-upload="any">${esc(t("uploadPhotos"))}</button></div>`;
+  }
+
+  const cited = new Set(Object.values(items).flatMap((r) => (r.evidence || []).filter((e) => e.type === "transcript").map((e) => e.segment)));
+  if ((s.segments || []).length) {
+    $("segments").innerHTML = s.segments.map((g) => {
+      const isCited = cited.has(g.idx);
+      const isLive = g.source === "live";
+      return `<div id="seg-${g.idx}" class="seg-row ${isCited ? "cited" : ""} ${isLive ? "live" : ""}">` +
+        `<span class="seg-idx">#${g.idx}</span>` +
+        `<div class="seg-body">${g.speaker ? `<span class="seg-speaker">${esc(g.speaker)}</span>` : ""}${esc(g.text)}</div>` +
+        `<div class="seg-tags">${isCited ? `<span class="seg-tag">${esc(t("cited"))}</span>` : ""}${isLive ? `<span class="seg-tag">${esc(t("live"))}</span>` : ""}</div></div>`;
+    }).join("");
+    $("segmentsEmpty").innerHTML = "";
+  } else {
+    $("segments").innerHTML = "";
+    $("segmentsEmpty").innerHTML = `<div class="empty-state">` +
+      `<div class="empty-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>` +
+      `<div class="empty-title">${esc(t("noConvTitle"))}</div>` +
+      `<div class="empty-desc">${esc(t("noConvDesc"))}</div></div>`;
+  }
+
+  const events = s.events || [];
+  $("feedCount").textContent = events.length;
+  $("feed").innerHTML = events.length
+    ? events.slice().reverse().map((e) => `<div class="feed-item ${esc(e.kind || "info")}"><span class="feed-dot"></span><span>${esc(e.text)}</span></div>`).join("")
+    : `<div class="feed-empty">${esc(t("waitingActivity"))}</div>`;
+
+  if (currentLang !== "en") ensureDynamicTranslations(s);
 }
 
 function itemHtml(it, r) {
   const empty = r.value == null || (Array.isArray(r.value) && !r.value.length) || r.value === "";
   let ev = "";
   for (const e of r.evidence || []) {
-    if (e.type === "photo") ev += `<img title="${esc(e.detail || e.file)}" src="api/visits/${visitId}/photos/${encodeURIComponent(e.file)}" data-zoom />`;
-    else if (e.type === "transcript") ev += `<span class="quote" data-seg="${e.segment}">#${e.segment} “${esc(e.quote)}”` +
-      `${e.translation ? `<span class="tr">→ ${esc(e.translation)}</span>` : ""}</span>`;
-    else if (e.type === "human") ev += `<span class="human">✓ confirmed by you</span>`;
+    if (e.type === "photo") ev += `<img title="${esc(e.detail || e.file)}" alt="${esc(e.file)}" src="api/visits/${visitId}/photos/${encodeURIComponent(e.file)}" data-zoom />`;
+    else if (e.type === "transcript") ev += `<span class="quote" data-seg="${e.segment}"><span class="quote-idx">#${e.segment}</span>“${esc(e.quote)}”` +
+      `${e.translation ? `<span class="quote-tr">→ ${esc(e.translation)}</span>` : ""}</span>`;
+    else if (e.type === "human") ev += `<span class="human">${esc(t("confirmedByYou"))}</span>`;
   }
   const np = r.status === "not possible";
-  const val = np ? esc((r.note || "").replace(/^Not possible on site: /, "")) || "Not possible on site"
-    : it.type === "image" ? (empty ? "No photo yet" : `${r.value.length} photo(s)`) : (empty ? "Not answered" : esc(fmt(r.value)));
+  const val = np ? esc(tr((r.note || "").replace(/^Not possible on site: /, "")) || t("notPossible"))
+    : it.type === "image"
+    ? (empty ? t("noPhotoYet") : t("photoCount")(r.value.length))
+    : (empty ? t("notAnswered") : esc(fmtDisplayValue(it, r.value)));
+
+  const actionBtn = it.type !== "image" && it.type !== "signature"
+    ? `<button class="btn btn-ghost btn-xs" type="button" data-edit="${it.id}">${esc(editing === it.id ? t("close") : t("edit"))}</button>`
+    : (it.type === "image" ? `<button class="btn btn-ghost btn-xs" type="button" data-upload="${it.id}">${esc(t("addPhoto"))}</button>` : "");
+
   return `<div class="item" data-id="${it.id}">
-    <div class="label">${esc(it.label)}${codeTag(it)}</div>
-    <span class="status ${statusClass(r.status)}">${esc(r.status)}</span>
-    <div class="value ${empty ? "empty" : ""}">${val} ${r.confidence ? `<span class="conf">· ${Math.round(r.confidence * 100)}%</span>` : ""}
-      ${it.type !== "image" && it.type !== "signature" ? `<button class="linkbtn" data-edit="${it.id}">edit</button>` : ""}
-      ${it.type === "image" ? `<button class="linkbtn" data-upload="${it.id}">add photo</button>` : ""}</div>
-    ${r.note && !np ? `<div class="note">${esc(r.note)}</div>` : ""}
+    <div class="item-top">
+      <div class="item-label">${esc(it.label)}${codeTag(it)}</div>
+      <div class="item-right">
+        ${actionBtn}
+        <span class="badge ${statusClass(r.status)}">${esc(statusLabel(r.status))}</span>
+      </div>
+    </div>
+    <div class="item-value-row">
+      <div class="item-value ${empty ? "empty" : ""}">${val}</div>
+      ${r.confidence ? `<span class="conf-pill">${Math.round(r.confidence * 100)}%</span>` : ""}
+    </div>
+    ${r.note && !np ? `<div class="item-note">${ICONS.note}<span>${esc(tr(r.note))}</span></div>` : ""}
     ${ev ? `<div class="ev">${ev}</div>` : ""}
     <div class="edit">${editorHtml(it, r)}</div>
   </div>`;
 }
 
-// every question carries its code in Reonic's checklist: that's where the answer is written back
-const codeTag = (it) => it.code ? `<span class="code" data-code="${esc(it.code + (it.part ? "/" + it.part : ""))}" ` +
-  `title="Reonic code: ${esc(it.code)}${it.part ? " / slot " + esc(it.part) : ""} (tap to copy)">#${esc(it.code.slice(0, 8))}</span>` : "";
-
-// which checklist blocks this project needs: decided by the project, not asked on the call
-function renderScope(s) {
-  const titles = schema.blocks.map((b) => b.title), off = new Set(s.blocks_off || []);
-  $("scope").innerHTML = `<span class="lbl">This project:</span>` + schema.blocks.map((b) => {
-    const dup = titles.filter((t) => t === b.title).length > 1;
-    const name = (dup ? `${b.title.replace(/^Step \d+ - /, "")} · ${b.segments[0]?.title || ""}` : b.title);
-    const on = !off.has(b.id);
-    return `<button class="${on ? "on" : "off"}" data-scope="${esc(b.id)}" data-on="${on ? 0 : 1}">${on ? "✓" : "+"} ${esc(name)}</button>`;
-  }).join("");
-}
-
 function editorHtml(it, r) {
-  if (it.type === "radio") return `<select data-input>${["", ...it.options].map((o) =>
-    `<option ${o === r.value ? "selected" : ""} value="${esc(o)}">${esc(o || "-")}</option>`).join("")}</select>` + saveBtns(it);
-  if (it.type === "checkbox") return it.options.map((o) =>
-    `<label><input type="checkbox" data-opt value="${esc(o)}" ${(r.value || []).includes(o) ? "checked" : ""}/> ${esc(o)}</label>`).join("") + saveBtns(it);
-  return `<input type="text" data-input value="${esc(fmt(r.value))}" style="flex:1" />` + saveBtns(it);
+  const labels = it.option_labels || {};
+  if (it.type === "radio") {
+    return `<select class="select" data-input>${["", ...it.options].map((o) =>
+      `<option ${o === r.value ? "selected" : ""} value="${esc(o)}">${esc(o ? (labels[o] || o) : t("selectOption"))}</option>`).join("")}</select>` + saveBtns(it);
+  }
+  if (it.type === "checkbox") {
+    return `<div class="check-group">${it.options.map((o) =>
+      `<label class="check-pill"><input type="checkbox" data-opt value="${esc(o)}" ${(r.value || []).includes(o) ? "checked" : ""}/><span>${esc(labels[o] || o)}</span></label>`).join("")}</div>` + saveBtns(it);
+  }
+  return `<input class="input" type="text" data-input value="${esc(fmt(r.value))}" placeholder="${esc(t("enterAnswer"))}" />` + saveBtns(it);
 }
-const saveBtns = (it) => `<button class="primary" data-save="${it.id}">Save</button><button data-reset="${it.id}">Reset to AI</button>`;
+const saveBtns = (it) =>
+  `<div class="edit-actions">` +
+  `<button class="btn btn-default btn-sm primary" type="button" data-save="${it.id}">${esc(t("save"))}</button>` +
+  `<button class="btn btn-outline btn-sm" type="button" data-reset="${it.id}">${esc(t("resetToAi"))}</button>` +
+  `<button class="btn btn-ghost btn-sm" type="button" data-cancel-edit="${it.id}">${esc(t("cancel"))}</button></div>`;
 
 function flash(id) {
   const el = document.querySelector(`.item[data-id="${id}"]`);
@@ -413,24 +970,53 @@ function flash(id) {
 // ── interactions ────────────────────────────────────────────────────────
 document.addEventListener("click", async (ev) => {
   const t = ev.target;
+  const filterBtn = t.closest("[data-filter]");
+  if (filterBtn && visit) {
+    statusFilter = filterBtn.dataset.filter;
+    switchTab("checklist");
+    render(visit);
+    return;
+  }
   if (t.dataset.zoom !== undefined) { $("lightImg").src = t.src; $("lightbox").classList.add("open"); return; }
-  if (t.closest("#lightbox")) { $("lightbox").classList.remove("open"); return; }
-  if (t.dataset.code) { navigator.clipboard?.writeText(t.dataset.code); t.textContent = "copied"; setTimeout(() => render(visit), 900); return; }
-  if (t.dataset.scope) {
+  if (t.id === "lightbox" || t.closest("#lightboxClose")) { $("lightbox").classList.remove("open"); return; }
+  if (t.id === "newModal") { $("newModal").classList.remove("open"); return; }
+  if (t.id === "reportModal") { $("reportModal").classList.remove("open"); return; }
+  if (t.dataset.code) {
+    navigator.clipboard?.writeText(t.dataset.code);
+    t.textContent = (I18N[currentLang] || I18N.en).copied; setTimeout(() => visit && render(visit), 900); return;
+  }
+  const scopeBtn = t.closest("[data-scope]");
+  if (scopeBtn && visitId) {
     const r = await fetch(`api/visits/${visitId}/scope`, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ block_id: t.dataset.scope, on: t.dataset.on === "1" }) });
+      body: JSON.stringify({ block_id: scopeBtn.dataset.scope, on: scopeBtn.dataset.on === "1" }) });
     if (r.ok) render(await r.json());
     return;
   }
-  if (t.closest("#reportModal") && !t.closest(".card")) { $("reportModal").classList.remove("open"); return; }
-  if (t.dataset.seg !== undefined) { switchTab("transcript"); $("seg-" + t.dataset.seg)?.scrollIntoView({ block: "center" }); return; }
+
+  const quoteEl = t.closest("[data-seg]");
+  if (quoteEl) { switchTab("transcript"); $("seg-" + quoteEl.dataset.seg)?.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+
   const flag = t.closest(".flag");
-  if (flag?.dataset.item) { document.querySelector(`.item[data-id="${flag.dataset.item}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); flash(flag.dataset.item); return; }
-  if (t.dataset.edit) { editing = editing === t.dataset.edit ? null : t.dataset.edit; render(visit); return; }
-  if (t.dataset.save || t.dataset.reset) {
-    const id = t.dataset.save || t.dataset.reset, row = t.closest(".item");
+  if (flag?.dataset.item) {
+    if (statusFilter !== "all" && visit) { statusFilter = "all"; render(visit); }
+    switchTab("checklist");
+    document.querySelector(`.item[data-id="${flag.dataset.item}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    flash(flag.dataset.item);
+    return;
+  }
+
+  const editBtn = t.closest("[data-edit]");
+  if (editBtn) { editing = editing === editBtn.dataset.edit ? null : editBtn.dataset.edit; render(visit); return; }
+
+  if (t.closest("[data-cancel-edit]")) { editing = null; render(visit); return; }
+
+  const saveOrReset = t.closest("[data-save], [data-reset]");
+  if (saveOrReset) {
+    const isSave = Boolean(saveOrReset.dataset.save);
+    const id = saveOrReset.dataset.save || saveOrReset.dataset.reset;
+    const row = saveOrReset.closest(".item");
     let value = null;
-    if (t.dataset.save) {
+    if (isSave) {
       const it = findItem(id);
       value = it.type === "checkbox" ? [...row.querySelectorAll("[data-opt]:checked")].map((x) => x.value) : row.querySelector("[data-input]").value;
     }
@@ -439,74 +1025,43 @@ document.addEventListener("click", async (ev) => {
     if (r.ok) render(await r.json()); else alert((await r.json()).detail);
     return;
   }
-  if (t.dataset.upload) { pickPhotos(); return; }
+
+  if (t.closest("[data-upload]")) { pickPhotos(); return; }
 });
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if ($("reportModal").classList.contains("open")) $("reportModal").classList.remove("open");
+    else if ($("lightbox").classList.contains("open")) $("lightbox").classList.remove("open");
+    else if ($("newModal").classList.contains("open")) $("newModal").classList.remove("open");
+    else if (editing) { editing = null; render(visit); }
+  }
+  if (e.key === "Enter" && e.target.matches(".edit .input")) {
+    e.target.closest(".item")?.querySelector("[data-save]")?.click();
+  }
+});
+
 function findItem(id) { for (const b of schema.blocks) for (const s of b.segments) for (const i of s.items) if (i.id === id) return i; }
 function switchTab(name) {
-  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("sel", b.dataset.tab === name));
+  document.querySelectorAll("#tabs button").forEach((b) => {
+    const active = b.dataset.tab === name;
+    b.classList.toggle("sel", active);
+    b.setAttribute("aria-selected", active ? "true" : "false");
+  });
   ["checklist", "photos", "transcript"].forEach((n) => ($("tab-" + n).hidden = n !== name));
 }
-$("tabs").addEventListener("click", (e) => { if (e.target.dataset.tab) switchTab(e.target.dataset.tab); });
+$("tabs").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-tab]");
+  if (btn) switchTab(btn.dataset.tab);
+});
 $("btnExport").onclick = () => (location.href = `api/visits/${visitId}/export`);
-$("btnReport").onclick = () => openReport();
-
-// ── end-of-visit report: what's done, why things aren't, warnings, and the hand-off to Reonic ──
-function openReport() {
-  const s = visit, items = s.result.items || {}, c = s.counts || {};
-  const asked = Object.keys(items).filter((id) => findItem(id)?.type !== "signature");
-  const done = asked.filter((id) => ["filled", "not possible"].includes(items[id].status)).length;
-  const ev = (r) => (r.evidence || []).map((e) => e.type === "photo"
-      ? `<img src="api/visits/${visitId}/photos/${encodeURIComponent(e.file)}" title="${esc(e.file)}">`
-      : e.type === "transcript" ? `<div class="q">#${e.segment} “${esc(e.quote)}”${e.translation ? ` <i>→ ${esc(e.translation)}</i>` : ""}</div>`
-      : e.type === "human" ? `<div class="q">confirmed by user</div>` : "").join("");
-  let rows = "";
-  for (const b of schema.blocks) for (const seg of b.segments) {
-    const its = seg.items.filter((i) => items[i.id] && i.type !== "signature");
-    if (!its.length) continue;
-    rows += `<tr><td colspan="4" style="padding-top:12px"><b>${esc(seg.title)}</b></td></tr>`;
-    for (const it of its) {
-      const r = items[it.id], empty = r.value == null || r.value === "" || (Array.isArray(r.value) && !r.value.length);
-      const val = r.status === "not possible" ? `<span style="color:var(--blue)">Not possible: ${esc((r.note || "").replace(/^Not possible on site: /, ""))}</span>`
-        : it.type === "image" ? (empty ? "—" : `${r.value.length} photo(s)`) : (empty ? "—" : esc(fmt(r.value)));
-      rows += `<tr><td>${esc(it.label)}${codeTag(it)}</td><td>${val}${r.note && r.status !== "not possible" ? `<div class="q" style="color:var(--amber)">${esc(r.note)}</div>` : ""}</td>` +
-        `<td><span class="status ${statusClass(r.status)}">${esc(r.status)}</span></td><td>${ev(r)}</td></tr>`;
-    }
-  }
-  $("reportCard").innerHTML = `
-    <h2>Site visit report</h2>
-    <div class="conf">${new Date().toLocaleString()} · ${done} of ${asked.length} questions done · checklist ${esc(schema.title || "")}</div>
-    <h4>Summary</h4>
-    <div class="sum"><span><b>${c.filled || 0}</b>filled</span><span><b>${c["not possible"] || 0}</b>not possible</span>
-      <span><b>${c.missing || 0}</b>missing</span><span><b style="color:var(--red)">${c.conflict || 0}</b>conflicts</span>
-      <span><b style="color:var(--amber)">${c["needs human"] || 0}</b>need a human</span></div>
-    <h4>For the planner</h4>
-    <div class="flags">${(s.result.flags || []).map((f) => `<div class="flag ${f.level}">${esc(f.text)}</div>`).join("") || `<div class="conf">No warnings.</div>`}</div>
-    <h4>Answers (code = Reonic checklist id)</h4>
-    <table><tr><th>Question</th><th>Answer</th><th>Status</th><th>Evidence</th></tr>${rows}</table>
-    <div id="pushResult"></div>
-    <div class="actions"><button id="rClose">Close</button><button id="rPrint">Print / PDF</button>
-      <button id="rJson">Download JSON</button><button id="rPush" class="primary">Send to Reonic</button></div>`;
-  $("reportModal").classList.add("open");
-  $("rClose").onclick = () => $("reportModal").classList.remove("open");
-  $("rPrint").onclick = () => window.print();
-  $("rJson").onclick = () => (location.href = `api/visits/${visitId}/export`);
-  $("rPush").onclick = async () => {
-    $("rPush").disabled = true;
-    const r = await fetch(`api/visits/${visitId}/push`, { method: "POST" }).then((x) => x.json()).catch(() => null);
-    $("rPush").disabled = false;
-    if (!r) { $("pushResult").innerHTML = `<p class="conf" style="color:var(--red)">Sending failed.</p>`; return; }
-    $("pushResult").innerHTML = r.sent ? `<p style="color:var(--green)">Sent ${r.answers} answers to Reonic.</p>`
-      : r.target ? `<p style="color:var(--red)">Reonic answered ${r.status}.</p>`
-      : `<h4>Ready for Reonic: ${r.answers} answers</h4><p class="conf">Demo mode (no REONIC_WEBHOOK_URL set). This is the payload, keyed by Reonic's item and part ids:</p>` +
-        `<pre>${esc(JSON.stringify(r.payload, null, 2))}</pre>`;
-    $("pushResult").scrollIntoView({ block: "start", behavior: "smooth" });
-  };
-}
 $("btnSample").onclick = async () => adopt(await fetch("api/visits/sample", { method: "POST" }).then((r) => r.json()));
+$("btnAddPhotos").onclick = () => pickPhotos();
 
 function pickPhotos() {
   const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.multiple = true;
   inp.onchange = async () => {
+    if (!inp.files.length) return;
     const fd = new FormData(); [...inp.files].forEach((f) => fd.append("photos", f));
     await fetch(`api/visits/${visitId}/photos`, { method: "POST", body: fd });
   };
@@ -514,25 +1069,40 @@ function pickPhotos() {
 }
 
 // new visit modal
-let droppedFiles = [];
 $("btnNew").onclick = () => $("newModal").classList.add("open");
 $("btnCancel").onclick = () => $("newModal").classList.remove("open");
-$("photoInput").onchange = (e) => { droppedFiles = [...e.target.files]; $("photoCount").textContent = `${droppedFiles.length} photos selected`; };
-$("drop").ondragover = (e) => e.preventDefault();
-$("drop").ondrop = (e) => { e.preventDefault(); droppedFiles = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/")); $("photoCount").textContent = `${droppedFiles.length} photos selected`; };
-$("btnEmpty").onclick = async () => { $("newModal").classList.remove("open"); adopt(await fetch("api/visits/empty", { method: "POST" }).then((r) => r.json())); };
+$("btnCloseModal").onclick = () => $("newModal").classList.remove("open");
+$("photoInput").onchange = (e) => {
+  droppedFiles = [...e.target.files];
+  $("photoCount").textContent = droppedFiles.length ? t("photosSelected")(droppedFiles.length) : "";
+};
+$("drop").ondragover = (e) => { e.preventDefault(); $("drop").classList.add("dragover"); };
+$("drop").ondragleave = () => $("drop").classList.remove("dragover");
+$("drop").ondrop = (e) => {
+  e.preventDefault();
+  $("drop").classList.remove("dragover");
+  droppedFiles = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
+  $("photoCount").textContent = droppedFiles.length ? t("photosSelected")(droppedFiles.length) : "";
+};
+$("btnEmpty").onclick = async () => {
+  $("newModal").classList.remove("open");
+  adopt(await fetch("api/visits/empty", { method: "POST" }).then((r) => r.json()));
+};
 $("btnAnalyze").onclick = async () => {
   const fd = new FormData();
   droppedFiles.forEach((f) => fd.append("photos", f));
   fd.append("transcript", $("transcriptInput").value);
   const tf = $("transcriptFile").files[0]; if (tf) fd.append("transcript_file", tf);
   $("btnAnalyze").disabled = true;
-  try { adopt(await fetch("api/visits", { method: "POST", body: fd }).then((r) => r.json())); $("newModal").classList.remove("open"); }
-  finally { $("btnAnalyze").disabled = false; }
+  try {
+    adopt(await fetch("api/visits", { method: "POST", body: fd }).then((r) => r.json()));
+    $("newModal").classList.remove("open");
+  } finally {
+    $("btnAnalyze").disabled = false;
+  }
 };
 
 // ── camera ──────────────────────────────────────────────────────────────
-let camOn = false, camStream = null;
 async function openCam(deviceId) {
   const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 },
     ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: "environment" }) } });
@@ -542,11 +1112,18 @@ async function openCam(deviceId) {
 async function startCamera() {
   try {
     await openCam(localStorage.getItem("cam") || undefined).catch(() => openCam());
-    camOn = true; $("camHint").style.display = "none"; $("btnSnap").disabled = false; $("btnCam").textContent = "Camera on";
+    camOn = true;
+    $("camHint").style.display = "none";
+    $("btnSnap").disabled = false;
+    $("btnCamLabel").textContent = t("camOn");
+    $("btnCam").classList.add("cam-active");
     const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
     $("camSelect").innerHTML = cams.map((c, i) => `<option value="${c.deviceId}">${esc(c.label || "Camera " + (i + 1))}</option>`).join("");
     $("camSelect").hidden = cams.length < 2;
-  } catch (e) { console.error(e); $("camHint").textContent = "Camera blocked: allow camera access (needs localhost or HTTPS)."; }
+  } catch (e) {
+    console.error(e);
+    $("camHintText").textContent = t("camBlocked");
+  }
 }
 $("btnCam").onclick = startCamera;
 $("camSelect").onchange = async (e) => { await openCam(e.target.value); localStorage.setItem("cam", e.target.value); };
@@ -574,19 +1151,19 @@ $("watch").onchange = () => { if (callLive) ws?.send(JSON.stringify({ type: "con
 function showCoach(msg) {
   const el = $("coach"); if (!msg.coach && !msg.caption) return;
   const good = (msg.captured || []).length > 0;
-  el.className = "coach " + (good ? "good" : (msg.quality && msg.quality.usable === false ? "bad" : ""));
-  el.innerHTML = (good ? `<b style="color:var(--green)">Saved → ${esc(msg.captured.join(", "))}</b><br>` : "") + esc(msg.coach || msg.caption);
+  el.className = "coach-toast " + (good ? "good" : (msg.quality && msg.quality.usable === false ? "bad" : ""));
+  el.innerHTML = (good ? `<span class="coach-saved">${esc(t("savedTo")(msg.captured.join(", ")))}</span>` : "") + esc(msg.coach || msg.caption);
   el.style.display = "block"; clearTimeout(showCoach.t); showCoach.t = setTimeout(() => (el.style.display = "none"), 6000);
 }
 
 // ── voice call (gradbot: Gradium STT ↔ Gemini ↔ Gradium TTS) ────────────
-let ws = null, player = null, callLive = false, isRecording = false;
 $("btnCall").onclick = () => (callLive ? endCall() : startCall());
 async function startCall() {
   $("btnCall").disabled = true;
   try {
     if (!camOn) await startCamera();  // one tap: camera + call, full screen
-    enterCallView();
+    enterCallView({ keepConversation: langSwitching });
+    langSwitching = false;
     const audioConfig = await fetch("api/audio-config").then((r) => r.json());
     player = new SyncedAudioPlayer({
       basePath: "static/js", sampleRate: 24000, pcmOutput: audioConfig.pcm || false, echoCancellation: true,
@@ -598,10 +1175,14 @@ async function startCall() {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     ws = new WebSocket(`${proto}//${location.host}${location.pathname.replace(/\/$/, "")}/ws/call`);
     ws.onopen = () => {
-      ws.send(JSON.stringify({ type: "start", sid: SID, visit_id: visitId, watch: $("watch").checked, language: $("callLang").value }));
-      $("callLang").disabled = true;
+      ws.send(JSON.stringify({ type: "start", sid: SID, visit_id: visitId, watch: $("watch").checked, language: currentLang }));
       isRecording = true; callLive = true;
-      $("btnCall").textContent = "End call"; $("btnCall").classList.add("live"); $("btnCall").classList.remove("primary");
+      $("btnCallLabel").textContent = t("endCall");
+      $("btnCallIcon").innerHTML = ICONS.phoneOff;
+      $("btnCall").classList.add("live", "btn-destructive");
+      $("btnCall").classList.remove("primary", "btn-default");
+      $("livePill").classList.add("on");
+      $("callStatusBadge").textContent = t("live");
     };
     ws.onmessage = (e) => player.handleMessage(e.data);
     ws.onclose = () => endCall();
@@ -611,23 +1192,137 @@ async function startCall() {
 function endCall() {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" }));
   isRecording = false; callLive = false; ws?.close(); ws = null; player?.stop(); player = null;
-  $("btnCall").textContent = "Start call"; $("btnCall").classList.remove("live"); $("btnCall").classList.add("primary");
-  $("focus").style.display = "none"; $("callLang").disabled = false; currentItem = null;
+  $("btnCallLabel").textContent = t("startCall");
+  $("btnCallIcon").innerHTML = ICONS.phone;
+  $("btnCall").classList.remove("live", "btn-destructive");
+  $("btnCall").classList.add("primary", "btn-default");
+  $("livePill").classList.remove("on");
+  $("callStatusBadge").textContent = t("standby");
+  $("focus").style.display = "none";
+  if (langSwitching) return;  // restarting in another language
+  currentItem = null;
   document.querySelectorAll(".item.current").forEach((el) => el.classList.remove("current"));
   const wasInCall = document.body.classList.contains("incall");
   exitCallView();
   if (wasInCall && callAnswers > 0) openReport();  // end of the visit: show what was collected
   callAnswers = 0;
 }
+function onCustom(m) {
+  if (m.type === "capture") sendFrame(false);
+  else if (m.type === "focus") {
+    const it = findItem(m.item_id);
+    currentItem = m.item_id; showQuestion(m, it);
+    document.querySelectorAll(".item.current").forEach((el) => el.classList.remove("current"));
+    $("focusLabel").textContent = it?.label || m.label;
+    $("focus").style.display = "block";
+    if (statusFilter !== "all" && visit) { statusFilter = "all"; render(visit); }
+    switchTab("checklist");
+    flash(m.item_id);
+    document.querySelector(`.item[data-id="${m.item_id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    document.querySelector(`.item[data-id="${m.item_id}"]`)?.classList.add("current");
+  }
+  else if (m.type === "language" && m.language) setLanguage(m.language, { notifyWs: false });
+  else if (m.type === "watch") showCoach(m);
+  else if (m.type === "error") console.error(m);
+}
+function showLine({ text, turnIdx, isUser }) {
+  if (callLive) convoLine({ text, turnIdx, isUser });
+  const el = isUser ? $("userLine") : $("agentLine");
+  if (isUser ? curU !== turnIdx : curA !== turnIdx) { el.textContent = ""; if (isUser) curU = turnIdx; else curA = turnIdx; }
+  el.textContent += text + " ";
+}
 
-// ── full-screen call view ───────────────────────────────────────────────
-let convo = [], pendingQ = null, wakeLock = null;
-function enterCallView() {
-  convo.forEach((b) => b.el.remove()); convo = []; pendingQ = null;
+// ── Reonic codes, project scope, report ─────────────────────────────────
+let currentItem = null;     // the question the agent is on right now
+let langSwitching = false;  // a call restarting in another language keeps its full-screen view
+
+// every question carries its id in Reonic's checklist: that's where the answer is written back
+const codeTag = (it) => it.code ? `<span class="code" data-code="${esc(it.code + (it.part ? "/" + it.part : ""))}" ` +
+  `title="Reonic code: ${esc(it.code)}${it.part ? " / slot " + esc(it.part) : ""}">#${esc(it.code.slice(0, 8))}</span>` : "";
+
+// which checklist blocks this project needs: decided by the project, not asked on the call
+function renderScope(s) {
+  if (!schema?.blocks) return;
+  const titles = schema.blocks.map((b) => b.title), off = new Set(s.blocks_off || []);
+  $("scope").innerHTML = `<span class="scope-label">${esc(t("thisProject"))}</span>` + schema.blocks.map((b) => {
+    const dup = titles.filter((x) => x === b.title).length > 1;
+    const name = dup ? `${b.title.replace(/^[^-]*\d+\s*-\s*/, "")} · ${b.segments[0]?.title || ""}` : b.title;
+    const on = !off.has(b.id);
+    return `<button type="button" class="scope-chip ${on ? "on" : ""}" data-scope="${esc(b.id)}" data-on="${on ? 0 : 1}">` +
+      `${on ? "✓" : "+"} ${esc(name)}</button>`;
+  }).join("");
+}
+
+function openReport() {
+  if (!visit || !schema) return;
+  const s = visit, items = s.result.items || {}, c = s.counts || {};
+  const asked = Object.keys(items).filter((id) => findItem(id)?.type !== "signature");
+  const done = asked.filter((id) => ["filled", "not possible"].includes(items[id].status)).length;
+  const ev = (r) => (r.evidence || []).map((e) => e.type === "photo"
+      ? `<img src="api/visits/${visitId}/photos/${encodeURIComponent(e.file)}" alt="${esc(e.file)}" title="${esc(e.file)}" data-zoom>`
+      : e.type === "transcript" ? `<div class="r-quote">#${e.segment} “${esc(e.quote)}”${e.translation ? ` <i>→ ${esc(e.translation)}</i>` : ""}</div>`
+      : e.type === "human" ? `<div class="r-quote">${esc(t("confirmed"))}</div>` : "").join("");
+  let rows = "";
+  for (const b of schema.blocks) for (const seg of b.segments) {
+    const its = seg.items.filter((i) => items[i.id] && i.type !== "signature");
+    if (!its.length) continue;
+    rows += `<tr class="r-seg"><td colspan="4">${esc(seg.title)}</td></tr>`;
+    for (const it of its) {
+      const r = items[it.id], empty = r.value == null || r.value === "" || (Array.isArray(r.value) && !r.value.length);
+      const val = r.status === "not possible" ? `<span class="r-np">${esc(t("notPossible"))}: ${esc(tr((r.note || "").replace(/^Not possible on site: /, "")))}</span>`
+        : it.type === "image" ? (empty ? "—" : esc(t("photoCount")(r.value.length))) : (empty ? "—" : esc(fmtDisplayValue(it, r.value)));
+      const note = r.note && r.status !== "not possible" ? `<div class="r-note">${esc(tr(r.note))}</div>` : "";
+      rows += `<tr><td>${esc(it.label)}${codeTag(it)}</td><td>${val}${note}</td>` +
+        `<td><span class="badge ${statusClass(r.status)}">${esc(statusLabel(r.status))}</span></td><td class="r-ev">${ev(r)}</td></tr>`;
+    }
+  }
+  const flags = (s.result.flags || []).map((f) => `<div class="flag ${esc(f.level)}"><div class="flag-content">${esc(tr(f.text))}</div></div>`).join("");
+  $("reportCard").innerHTML = `
+    <div class="dialog-header"><div>
+      <h3 class="dialog-title">${esc(t("reportTitle"))}</h3>
+      <p class="dialog-desc">${esc(new Date().toLocaleString(currentLang))} · ${esc(tf("questionsDone", { d: done, total: asked.length }))}</p>
+    </div><button class="btn btn-ghost btn-icon" id="rX" type="button" aria-label="${esc(t("close"))}">✕</button></div>
+    <div class="dialog-body">
+      <div class="r-h">${esc(t("summary"))}</div>
+      <div class="r-sum"><span><b>${c.filled || 0}</b>${esc(t("filled"))}</span><span><b>${c["not possible"] || 0}</b>${esc(t("notPossible"))}</span>
+        <span><b>${c.missing || 0}</b>${esc(t("missing"))}</span><span><b class="r-red">${c.conflict || 0}</b>${esc(t("conflicts"))}</span>
+        <span><b class="r-amber">${c["needs human"] || 0}</b>${esc(t("needHuman"))}</span></div>
+      <div class="r-h">${esc(t("forPlanner"))}</div>
+      <div class="flags">${flags || `<div class="r-note">${esc(t("noWarnings"))}</div>`}</div>
+      <div class="r-h">${esc(t("answersHeading"))}</div>
+      <div class="r-table-wrap"><table class="r-table"><tr><th>${esc(t("question"))}</th><th>${esc(t("answer"))}</th><th>${esc(t("statusCol"))}</th><th>${esc(t("evidence"))}</th></tr>${rows}</table></div>
+      <div id="pushResult"></div>
+    </div>
+    <div class="dialog-footer"><button class="btn btn-ghost btn-sm" id="rClose" type="button">${esc(t("close"))}</button>
+      <div class="dialog-footer-right"><button class="btn btn-outline btn-sm" id="rPrint" type="button">${esc(t("printPdf"))}</button>
+      <button class="btn btn-outline btn-sm" id="rJson" type="button">${esc(t("exportJson"))}</button>
+      <button class="btn btn-default btn-sm primary" id="rPush" type="button">${esc(t("sendToReonic"))}</button></div></div>`;
+  $("reportModal").classList.add("open");
+  $("rClose").onclick = $("rX").onclick = () => $("reportModal").classList.remove("open");
+  $("rPrint").onclick = () => window.print();
+  $("rJson").onclick = () => (location.href = `api/visits/${visitId}/export`);
+  $("rPush").onclick = async () => {
+    $("rPush").disabled = true;
+    const r = await fetch(`api/visits/${visitId}/push`, { method: "POST" }).then((x) => x.json()).catch(() => null);
+    $("rPush").disabled = false;
+    $("pushResult").innerHTML = !r ? `<p class="r-red">${esc(t("sendFailed"))}</p>`
+      : r.sent ? `<p class="r-green">${esc(tf("sentN", { n: r.answers }))}</p>`
+      : r.target ? `<p class="r-red">${esc(tf("reonicAnswered", { s: r.status }))}</p>`
+      : `<div class="r-h">${esc(tf("readyForReonic", { n: r.answers }))}</div><p class="r-note">${esc(t("demoNote"))}</p>` +
+        `<pre class="r-pre">${esc(JSON.stringify(r.payload, null, 2))}</pre>`;
+    $("pushResult").scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+}
+$("btnReport").onclick = () => openReport();
+
+// ── full-screen call view: camera fills the screen, numbered questions, conversation ──
+let convo = [], pendingQ = null, wakeLock = null, callAnswers = 0;
+function enterCallView({ keepConversation = false } = {}) {
+  if (!keepConversation) { convo.forEach((b) => b.el.remove()); convo = []; pendingQ = null; callAnswers = 0;
+    $("cvNum").textContent = t("starting"); $("cvDone").textContent = ""; $("cvBar").style.width = "0";
+    $("cvLabel").textContent = t("connecting"); }
   document.body.classList.add("incall");
-  $("cvLang").textContent = $("callLang").selectedOptions[0].textContent;
-  $("cvNum").textContent = "Starting…"; $("cvDone").textContent = ""; $("cvBar").style.width = "0";
-  $("cvLabel").textContent = "Connecting to your copilot…";
+  $("cvLang").textContent = $("langSelect").selectedOptions[0]?.textContent || currentLang.toUpperCase();
   navigator.wakeLock?.request("screen").then((l) => (wakeLock = l)).catch(() => {});  // keep the phone awake
 }
 function exitCallView() {
@@ -639,17 +1334,15 @@ function bubble(key, who, q) {
   if (!b) {
     const el = document.createElement("div"); el.className = "bubble " + who;
     if (q) { const s = document.createElement("span"); s.className = "q"; s.textContent = q; el.appendChild(s); }
-    const t = document.createElement("span"); el.appendChild(t);
-    b = { key, el, t }; convo.push(b); $("cvConvo").appendChild(el);
+    const tx = document.createElement("span"); el.appendChild(tx);
+    b = { key, el, t: tx }; convo.push(b); $("cvConvo").appendChild(el);
     while (convo.length > 8) convo.shift().el.remove();
   }
   return b;
 }
-let callAnswers = 0;  // answers saved during this call: the report opens when the call ends
 function sysBubble(text, np) {
   callAnswers += 1;
-  const b = bubble("s" + Date.now() + Math.random(), "sys" + (np ? " np" : ""));
-  b.t.textContent = text;
+  bubble("s" + Date.now() + Math.random(), "sys" + (np ? " np" : "")).t.textContent = text;
 }
 function convoLine({ text, turnIdx, isUser }) {
   const who = isUser ? "user" : "agent", key = who + turnIdx;
@@ -658,41 +1351,20 @@ function convoLine({ text, turnIdx, isUser }) {
   if (!isUser && isNew) pendingQ = null;
   b.t.textContent += text + " ";
 }
-function showQuestion(m) {
+function showQuestion(m, it) {
   if (m.n) {
-    $("cvNum").textContent = `Question ${m.n} of ${m.total}`;
-    $("cvDone").textContent = `${m.done} done`;
+    $("cvNum").textContent = tf("questionOf", { n: m.n, total: m.total });
+    $("cvDone").textContent = tf("nDone", { n: m.done });
     $("cvBar").style.width = Math.round((m.done / Math.max(1, m.total)) * 100) + "%";
     pendingQ = `Q${m.n}`;
   }
-  $("cvLabel").textContent = (m.kind === "image" ? "Show me: " : "") + m.label.replace(/^Photo: /, "");
+  const label = it?.label || m.label;
+  $("cvLabel").textContent = (m.kind === "image" ? t("showMe") + ": " : "") + label;
 }
 $("cvChecklist").onclick = () => document.body.classList.add("drawer-anim", "drawer");  // ✕ in the drawer closes it
 $("btnCloseDrawer").onclick = () => document.body.classList.remove("drawer");
 $("cvSnap").onclick = () => $("btnSnap").onclick();
 $("cvEnd").onclick = () => endCall();
-$("callLang").value = localStorage.getItem("callLang") || "en";
-$("callLang").onchange = () => localStorage.setItem("callLang", $("callLang").value);
-function onCustom(m) {
-  if (m.type === "capture") sendFrame(false);
-  else if (m.type === "focus") {
-    currentItem = m.item_id; showQuestion(m);
-    $("focusVerb").textContent = m.kind === "image" ? "Show me" : "Now checking";
-    $("focusLabel").textContent = m.label.replace(/^Photo: /, ""); $("focus").style.display = "block";
-    document.querySelectorAll(".item.current").forEach((el) => el.classList.remove("current"));
-    const el = document.querySelector(`.item[data-id="${m.item_id}"]`);
-    el?.classList.add("current"); el?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }
-  else if (m.type === "watch") showCoach(m);
-  else if (m.type === "error") console.error(m);
-}
-let curA = null, curU = null;
-function showLine({ text, turnIdx, isUser }) {
-  if (callLive) convoLine({ text, turnIdx, isUser });
-  const el = isUser ? $("userLine") : $("agentLine");
-  if (isUser ? curU !== turnIdx : curA !== turnIdx) { el.textContent = ""; if (isUser) curU = turnIdx; else curA = turnIdx; }
-  el.textContent += text + " ";
-}
 </script>
 </body>
 </html>
