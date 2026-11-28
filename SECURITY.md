@@ -2,7 +2,10 @@
 
 This repo is scanned by **[Aikido Security](https://www.aikido.dev)** (Big Berlin Hack technology partner).
 The first scan ran on **28 November 2026** against commit `0fb465a`. Every finding was fixed in the following
-commits, each with a regression test in [`tests/test_security.py`](tests/test_security.py) (16 tests).
+commits, each with a regression test in [`tests/test_security.py`](tests/test_security.py) (18 tests).
+
+**Result:** after the fixes, a rescan of the merged `main` (`05d31c1`) plus Aikido's AI retests of every
+finding show **0 open issues**: all 9 findings in 8 groups are marked Solved.
 
 ## How the scan is set up
 
