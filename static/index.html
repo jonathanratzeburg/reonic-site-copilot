@@ -949,6 +949,8 @@ function render(s) {
   if (!(s.progress && s.progress.stage === "photos")) {
     $("railProgress").classList.remove("busy");
     $("progressBar").style.width = `${pct}%`;
+    const pn = $("photosNotice");
+    if (pn && !pn.hidden && !pn.classList.contains("warn")) showPhotosNotice("");
   } else {
     renderProgress(s.progress);
   }

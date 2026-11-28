@@ -221,14 +221,14 @@ def _items_for_prompt(items: list[FlatItem], blocks_off: set = frozenset()) -> t
 # ── model steps ───────────────────────────────────────────────────────────
 
 async def analyze_photo(visit: Visit, name: str, focus: FlatItem | None = None,
-                        fast: bool = False, language: str = "English") -> dict:
+                        fast: bool = False, language: str = "English", live_frame: bool = False) -> dict:
     import json as _json
     photo = visit.photos[name]
     answerable, slots = _items_for_prompt(visit.items, visit.blocks_off)
     system = PHOTO_SYSTEM
-    if focus is not None:
+    if focus is not None and focus.type == "image":
         system = FRAME_SYSTEM.replace("{focus}", f'"{focus.label}" (item {focus.id})')
-    elif fast:
+    elif fast or live_frame:
         system = FRAME_SYSTEM.replace("{focus}", "any open checklist photo slot")
     if language and language != "English":
         system += (
