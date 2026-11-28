@@ -1872,6 +1872,7 @@ html, body {
 
 .lightbox {
   background: rgba(10, 10, 10, 0.84);
+  z-index: 60;
 }
 
 .lightbox-frame {
@@ -2676,6 +2677,7 @@ body.incall .kyc-reticle { opacity: 0.85; }
   background: var(--canvas);
   max-height: 170px;
   overflow-y: auto;
+  flex-shrink: 0;
 }
 .kyc-flags-drawer.open { display: flex; }
 .kyc-flag-item {

@@ -302,12 +302,14 @@ const $ = (id) => document.getElementById(id);
 const SID = crypto.randomUUID?.() || [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 let schema = null, visit = null, visitId = null, version = -1, editing = null, expandedItem = null;
 let droppedFiles = [], camOn = false, camStream = null, camDevices = [], camIdx = 0;
-let ws = null, player = null, callLive = false, isRecording = false, curA = null, curU = null;
+const NO_TURN = Symbol("no_turn");
+let ws = null, player = null, callLive = false, isRecording = false, curA = NO_TURN, curU = NO_TURN, userTurnNew = true;
 let currentItem = null, langSwitching = false, wakeLock = null, callAnswers = 0;
 let callStartMs = 0, timerIv = null, orbDecayT = null;
 let currentLang = ["en", "es", "de", "fr", "pt"].includes(localStorage.getItem("lang")) ? localStorage.getItem("lang") : "en";
 const schemaCache = {};
 const trCache = { en: {}, es: {}, de: {}, fr: {}, pt: {} };
+const trFailed = { en: new Set(), es: new Set(), de: new Set(), fr: new Set(), pt: new Set() };
 let langMeta = {
   en: { voice_name: "Damon" },
   es: { voice_name: "Mateo" },
@@ -587,25 +589,37 @@ async function loadSchemaForLang(lang) {
 async function ensureDynamicTranslations(s) {
   if (!s || currentLang === "en" || translatingBatch) return;
   const cache = trCache[currentLang] || (trCache[currentLang] = {});
+  const failed = trFailed[currentLang] || (trFailed[currentLang] = new Set());
   const needed = new Set();
-  for (const f of s.result?.flags || []) if (f.text && !cache[f.text]) needed.add(f.text);
-  for (const r of Object.values(s.result?.items || {})) if (r.note && !cache[r.note]) needed.add(r.note);
+  for (const f of s.result?.flags || []) if (f.text && !cache[f.text] && !failed.has(f.text)) needed.add(f.text);
+  for (const r of Object.values(s.result?.items || {})) if (r.note && !cache[r.note] && !failed.has(r.note)) needed.add(r.note);
   for (const p of s.photos || []) {
-    if (p.caption && !cache[p.caption]) needed.add(p.caption);
-    for (const iss of p.quality?.issues || []) if (iss && !cache[iss]) needed.add(iss);
+    if (p.caption && !cache[p.caption] && !failed.has(p.caption)) needed.add(p.caption);
+    for (const iss of p.quality?.issues || []) if (iss && !cache[iss] && !failed.has(iss)) needed.add(iss);
   }
   if (!needed.size) return;
   translatingBatch = true;
   const langAtStart = currentLang;
+  let updated = false;
   try {
     const res = await fetch("api/translate", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ lang: langAtStart, texts: [...needed] }),
     }).then((r) => r.json());
-    Object.assign(trCache[langAtStart], res.translations || {});
-    if (currentLang === langAtStart && visit) render(visit);
-  } catch {}
-  finally { translatingBatch = false; }
+    const map = res.translations || {};
+    for (const key of needed) {
+      if (map[key] && map[key] !== key) { cache[key] = map[key]; updated = true; }
+      else failed.add(key);
+    }
+  } catch {
+    for (const key of needed) failed.add(key);
+  } finally {
+    translatingBatch = false;
+  }
+  if (currentLang === langAtStart && visit) {
+    if (updated) render(visit);
+    else ensureDynamicTranslations(visit);
+  }
 }
 
 async function readError(r) {
@@ -1131,6 +1145,11 @@ $("btnAnalyze").onclick = async () => {
     const r = await fetch("api/visits", { method: "POST", body: fd });
     if (r.ok) {
       adopt(await r.json());
+      droppedFiles = [];
+      $("photoInput").value = "";
+      $("photoCount").textContent = "";
+      $("transcriptInput").value = "";
+      $("transcriptFile").value = "";
       closeModal("newModal");
     } else {
       alert(await readError(r));
@@ -1328,6 +1347,7 @@ function updateTimer() {
 $("btnCall").onclick = () => (callLive ? endCall() : startCall());
 async function startCall() {
   $("btnCall").disabled = true;
+  curA = NO_TURN; curU = NO_TURN; userTurnNew = true;
   setOrb("connecting");
   $("agentLine").textContent = t("connecting");
   $("userLine").textContent = "";
@@ -1365,7 +1385,7 @@ async function startCall() {
     };
     sock.onmessage = (e) => player?.handleMessage(e.data);
     sock.onclose = () => { if (ws === sock) endCall(); };
-  } catch (e) { console.error(e); endCall(); }
+  } catch (e) { console.error(e); langSwitching = false; endCall(); }
   finally { $("btnCall").disabled = false; }
 }
 
@@ -1380,6 +1400,7 @@ function endCall() {
   }
   const wasLive = callLive;
   isRecording = false; callLive = false;
+  curA = NO_TURN; curU = NO_TURN; userTurnNew = true;
   player?.stop(); player = null;
   clearInterval(timerIv); timerIv = null;
   clearTimeout(orbDecayT);
@@ -1403,7 +1424,10 @@ function endCall() {
 }
 
 function onCustom(m) {
-  if (m.type === "capture") {
+  if (m.type === "event") {
+    if (m.event === "end_of_turn" || m.event === "push_to_llm" || m.event === "llm_started") userTurnNew = true;
+    else if (m.event === "end_tts_audio") player?.scheduleEndOfTurn?.();
+  } else if (m.type === "capture") {
     if (camOn) { setReticle("scanning"); sendFrame(false); }
   } else if (m.type === "focus") {
     const changed = currentItem !== m.item_id;
@@ -1423,9 +1447,19 @@ function onCustom(m) {
 
 function showLine({ text, turnIdx, isUser }) {
   const el = isUser ? $("userLine") : $("agentLine");
-  if (isUser ? curU !== turnIdx : curA !== turnIdx) {
-    el.textContent = "";
-    if (isUser) curU = turnIdx; else curA = turnIdx;
+  if (isUser) {
+    if (userTurnNew || (turnIdx != null && curU !== turnIdx)) {
+      el.textContent = "";
+      userTurnNew = false;
+      curU = turnIdx ?? NO_TURN;
+    }
+  } else {
+    userTurnNew = true;
+    const key = turnIdx ?? -1;
+    if (curA === NO_TURN || curA !== key) {
+      el.textContent = "";
+      curA = key;
+    }
   }
   el.textContent = (el.textContent + " " + text).trim();
   if (callLive) {
