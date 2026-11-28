@@ -1,0 +1,106 @@
+"""Thin async wrapper around the Gemini API (google-genai) returning parsed JSON.
+
+Tests swap the backend with `set_backend(fake)` so the pipeline runs offline.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import logging
+import os
+import re
+from typing import Awaitable, Callable
+
+from PIL import Image
+
+log = logging.getLogger("copilot.gemini")
+
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+FAST_MODEL = os.getenv("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite")
+CONCURRENCY = int(os.getenv("GEMINI_CONCURRENCY", "8"))
+MAX_EDGE = int(os.getenv("IMAGE_MAX_EDGE", "1600"))
+
+_sem = asyncio.Semaphore(CONCURRENCY)
+_client = None
+
+# backend(model, system, parts) -> raw text ; parts: list[str | ("image", bytes)]
+Backend = Callable[[str, str, list], Awaitable[str]]
+_backend: Backend | None = None
+
+
+def set_backend(fn: Backend | None) -> None:
+    global _backend
+    _backend = fn
+
+
+def available() -> bool:
+    return _backend is not None or bool(os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"))
+
+
+def prepare_image(data: bytes, max_edge: int = MAX_EDGE) -> bytes:
+    """Downscale + re-encode as JPEG (also strips EXIF/odd formats like HEIC-as-PNG)."""
+    img = Image.open(io.BytesIO(data))
+    img = img.convert("RGB")
+    img.thumbnail((max_edge, max_edge))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
+def _get_client():
+    global _client
+    if _client is None:
+        from google import genai
+        key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        if not key:
+            raise RuntimeError("GEMINI_API_KEY is not set")
+        _client = genai.Client(api_key=key)
+    return _client
+
+
+async def _gemini_backend(model: str, system: str, parts: list) -> str:
+    from google.genai import types
+    contents = []
+    for p in parts:
+        if isinstance(p, tuple) and p[0] == "image":
+            contents.append(types.Part.from_bytes(data=p[1], mime_type="image/jpeg"))
+        else:
+            contents.append(str(p))
+    resp = await _get_client().aio.models.generate_content(
+        model=model,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            system_instruction=system,
+            response_mime_type="application/json",
+            temperature=0.2,
+        ),
+    )
+    return resp.text or ""
+
+
+def parse_json(text: str):
+    text = (text or "").strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        m = re.search(r"\{.*\}|\[.*\]", text, re.S)
+        if m:
+            return json.loads(m.group(0))
+        raise
+
+
+async def ask_json(system: str, parts: list, model: str | None = None, retries: int = 2):
+    """Run one structured call. `parts` mixes text and ("image", jpeg_bytes)."""
+    backend = _backend or _gemini_backend
+    last = None
+    async with _sem:
+        for attempt in range(retries + 1):
+            try:
+                return parse_json(await backend(model or MODEL, system, parts))
+            except Exception as exc:  # network, quota, malformed JSON
+                last = exc
+                log.warning("gemini call failed (attempt %d): %s", attempt + 1, exc)
+                await asyncio.sleep(0.8 * (attempt + 1))
+    raise RuntimeError(f"Gemini call failed: {last}")

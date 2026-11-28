@@ -1,0 +1,122 @@
+{
+  "id": "site_visit_pv_hp",
+  "title": "Site visit: PV, battery & heat pump",
+  "note": "Sample checklist built from the Reonic CONTEXT.md structure (Block > Segment > Item). Replace with Reonic's checklist/schema.json via CHECKLIST_SCHEMA.",
+  "blocks": [
+    {
+      "id": "general",
+      "title": "General",
+      "segments": [
+        {
+          "id": "general_customer",
+          "title": "General: Customer wishes",
+          "items": [
+            {"id": "interested_products", "type": "checkbox", "label": "Which products is the customer interested in?", "options": ["PV", "battery", "heat pump", "wallbox"]},
+            {"id": "customer_priorities", "type": "freetext", "label": "Customer priorities and wishes (budget, timing, aesthetics)"},
+            {"id": "existing_systems", "type": "checkbox", "label": "Existing systems on site", "options": ["existing PV", "solar thermal", "wallbox", "battery", "none"], "hint": "Existing PV, solar thermal or a wallbox changes the plan."},
+            {"id": "electric_car", "type": "radio", "label": "Does the household have or plan an electric car?", "options": ["yes", "planned", "no"]}
+          ]
+        },
+        {
+          "id": "general_access",
+          "title": "General: Access",
+          "items": [
+            {"id": "access_issues", "type": "radio", "label": "Access problems for bringing in equipment (narrow doors, steep stairs)?", "options": ["yes", "no", "not sure"], "hint": "Narrow doors or steep stairs can prevent bringing in the indoor unit."},
+            {"id": "photo_access_path", "type": "image", "label": "Photo: access path to technical room"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pv",
+      "title": "PV",
+      "visible_if": {"item": "interested_products", "includes_any": ["PV", "battery"]},
+      "segments": [
+        {
+          "id": "pv_roof",
+          "title": "PV: Roof planning",
+          "items": [
+            {"id": "roof_type", "type": "radio", "label": "Roof shape", "options": ["gable", "hip", "flat", "mono-pitch", "other"]},
+            {"id": "roof_tile_type", "type": "radio", "label": "Roof tile type", "options": ["beaver tail", "flat tile", "hollow pan tile", "Frankfurt pan tile", "corrugated fibre cement", "metal", "other"], "hint": "Tile type decides the mounting system. Old corrugated fibre cement may contain asbestos: always flag."},
+            {"id": "roof_condition", "type": "radio", "label": "Roof condition", "options": ["good", "needs repair", "not sure"]},
+            {"id": "roof_obstacles", "type": "checkbox", "label": "Roof obstacles", "options": ["chimney", "skylight", "dormer", "satellite dish", "vent pipe", "none"], "hint": "Obstacles reduce usable area and cause shading."},
+            {"id": "shading", "type": "radio", "label": "Shading on the roof (trees, neighbouring buildings)?", "options": ["none", "partial", "heavy", "not sure"]},
+            {"id": "photo_roof_overview", "type": "image", "label": "Photo: roof overview"},
+            {"id": "photo_roof_tiles_closeup", "type": "image", "label": "Photo: roof tiles close-up"}
+          ]
+        },
+        {
+          "id": "pv_meter_cabinet",
+          "title": "PV: Meter cabinet",
+          "items": [
+            {"id": "meter_cabinet_location", "type": "freetext", "label": "Where is the meter cabinet?"},
+            {"id": "meter_cabinet_condition", "type": "radio", "label": "Meter cabinet condition", "options": ["modern (DIN rail, free meter space)", "old (wooden board / screw-in fuses)", "not sure"], "hint": "Old cabinets (wooden board, screw-in fuses, no free meter space) usually need replacing before PV or a heat pump."},
+            {"id": "meter_cabinet_replacement", "type": "radio", "label": "Meter cabinet replacement needed?", "options": ["yes", "no", "not sure"]},
+            {"id": "free_meter_space", "type": "radio", "label": "Free meter space available?", "options": ["yes", "no", "not sure"]},
+            {"id": "photo_meter_cabinet_open", "type": "image", "label": "Photo: meter cabinet (open)"},
+            {"id": "photo_meter", "type": "image", "label": "Photo: electricity meter"}
+          ]
+        },
+        {
+          "id": "pv_house_connection",
+          "title": "PV: House connection",
+          "items": [
+            {"id": "main_fuse_rating", "type": "radio", "label": "Main fuse rating (house connection box)", "options": ["35 A", "50 A", "63 A", "other", "not visible"], "hint": "Heat pump + wallbox draw a lot of current; the main fuse is often behind a closed cover."},
+            {"id": "photo_house_connection_box", "type": "image", "label": "Photo: house connection box"}
+          ]
+        },
+        {
+          "id": "pv_battery",
+          "title": "PV: Battery & inverter",
+          "visible_if": {"item": "interested_products", "includes_any": ["battery"]},
+          "items": [
+            {"id": "inverter_location", "type": "freetext", "label": "Planned location for inverter / battery"},
+            {"id": "photo_inverter_location", "type": "image", "label": "Photo: planned inverter / battery location"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "heat_pump",
+      "title": "Heat pump",
+      "visible_if": {"item": "interested_products", "includes_any": ["heat pump"]},
+      "segments": [
+        {
+          "id": "hp_basics",
+          "title": "Heat pump: Basics",
+          "items": [
+            {"id": "current_heating", "type": "radio", "label": "Current heating system", "options": ["gas boiler", "oil boiler", "electric", "district heating", "other"]},
+            {"id": "heating_age", "type": "freetext", "label": "Age of current heating system (years)"},
+            {"id": "hot_water_supply", "type": "checkbox", "label": "How is hot water supplied?", "options": ["hot water tank", "instantaneous water heater", "combi boiler"], "hint": "Without a hot water tank a heat pump usually needs a new tank."},
+            {"id": "heat_distribution", "type": "radio", "label": "Heat distribution", "options": ["radiators", "underfloor heating", "mixed"]},
+            {"id": "photo_heating_system", "type": "image", "label": "Photo: current heating system"},
+            {"id": "photo_heating_type_plate", "type": "image", "label": "Photo: heating type plate"}
+          ]
+        },
+        {
+          "id": "hp_outdoor",
+          "title": "Heat pump: Outdoor unit placement",
+          "items": [
+            {"id": "outdoor_unit_location", "type": "freetext", "label": "Where can the outdoor unit go?"},
+            {"id": "distance_to_neighbour", "type": "radio", "label": "Distance from outdoor unit to neighbouring property", "options": ["< 3 m", "3-6 m", "> 6 m", "not sure"], "hint": "Outdoor unit needs space and distance from neighbours because of noise."},
+            {"id": "photo_outdoor_unit_location", "type": "image", "label": "Photo: planned outdoor unit location"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "signoff",
+      "title": "Sign-off",
+      "segments": [
+        {
+          "id": "signoff_main",
+          "title": "Sign-off",
+          "items": [
+            {"id": "installer_notes", "type": "freetext", "label": "Installer notes"},
+            {"id": "customer_signature", "type": "signature", "label": "Customer signature"}
+          ]
+        }
+      ]
+    }
+  ]
+}

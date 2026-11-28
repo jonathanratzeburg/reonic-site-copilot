@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Site Visit Copilot</title>
+<style>
+  :root {
+    --bg: #0f1214; --panel: #171b1e; --panel2: #1d2226; --line: #2a3035; --text: #e8ecef; --muted: #8b959c;
+    --accent: #f5b301; --green: #34c77b; --red: #ff5a5f; --amber: #f5a623; --blue: #4da3ff;
+    --r: 12px; font-family: ui-sans-serif, -apple-system, "Segoe UI", Inter, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+  header { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
+  header h1 span { color: var(--accent); }
+  .chips { display: flex; gap: 6px; margin-left: 6px; }
+  .chip { font-size: 11px; padding: 3px 8px; border-radius: 99px; background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
+  .chip.ok { color: var(--green); border-color: #1f4d36; }
+  .spacer { flex: 1; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #3a4248; }
+  button.primary { background: var(--accent); color: #1a1400; border-color: var(--accent); font-weight: 600; }
+  button.live { background: var(--red); border-color: var(--red); color: white; }
+  button:disabled { opacity: .5; cursor: default; }
+  main { display: grid; grid-template-columns: minmax(360px, 42%) 1fr; gap: 14px; padding: 14px; height: calc(100vh - 57px); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+  .left { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  .cam { position: relative; background: #000; aspect-ratio: 4 / 3; border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); }
+  .cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cam .hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 20px; }
+  .focus { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.65); padding: 6px 10px; border-radius: 8px; font-size: 12px; display: none; }
+  .focus b { color: var(--accent); }
+  .coach { position: absolute; left: 10px; right: 10px; bottom: 10px; background: rgba(0,0,0,.72); padding: 10px 12px; border-radius: 10px; font-size: 13px; display: none; }
+  .coach.good { border-left: 3px solid var(--green); } .coach.bad { border-left: 3px solid var(--amber); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .controls label { color: var(--muted); display: flex; gap: 6px; align-items: center; font-size: 13px; }
+  .captions { padding: 10px 12px; font-size: 13px; min-height: 64px; }
+  .captions .agent { color: var(--text); } .captions .user { color: var(--muted); margin-top: 4px; }
+  .feed { flex: 1; overflow: auto; padding: 8px 12px; font-size: 12px; color: var(--muted); }
+  .feed div { padding: 3px 0; border-bottom: 1px dashed #22282c; } .feed .error { color: var(--red); } .feed .done { color: var(--green); }
+  .tabs { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); align-items: center; }
+  .tabs button { border: none; background: transparent; color: var(--muted); }
+  .tabs button.sel { background: var(--panel2); color: var(--text); }
+  .counts { display: flex; gap: 10px; margin-left: auto; font-size: 12px; color: var(--muted); }
+  .counts b { color: var(--text); }
+  .body { flex: 1; overflow: auto; padding: 12px; }
+  .progress { height: 3px; background: var(--panel2); } .progress div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  .flags { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .flag { padding: 8px 10px; border-radius: 9px; background: var(--panel2); border-left: 3px solid var(--muted); font-size: 13px; cursor: pointer; }
+  .flag.high { border-color: var(--red); } .flag.medium { border-color: var(--amber); } .flag.low { border-color: #56606a; color: var(--muted); }
+  .flag small { color: var(--muted); margin-left: 6px; }
+  .seg { margin-bottom: 16px; } .seg h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 0 0 6px; }
+  .item { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 10px; border-radius: 10px; background: var(--panel2); margin-bottom: 6px; border: 1px solid transparent; }
+  .item.flash { border-color: var(--accent); transition: border-color .2s; }
+  .item .label { font-weight: 550; } .item .value { color: var(--text); grid-column: 1 / -1; }
+  .item .value.empty { color: var(--muted); font-style: italic; }
+  .status { font-size: 11px; padding: 2px 8px; border-radius: 99px; height: fit-content; white-space: nowrap; }
+  .s-filled { background: #123a26; color: var(--green); } .s-missing { background: #2a2f33; color: var(--muted); }
+  .s-conflict { background: #44181a; color: var(--red); } .s-needs { background: #43310d; color: var(--amber); }
+  .note { grid-column: 1 / -1; font-size: 12px; color: var(--amber); }
+  .ev { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ev img { width: 54px; height: 40px; object-fit: cover; border-radius: 6px; cursor: zoom-in; border: 1px solid var(--line); }
+  .ev .quote { font-size: 12px; color: var(--muted); background: #14181b; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+  .ev .human { font-size: 12px; color: var(--blue); }
+  .conf { font-size: 11px; color: var(--muted); }
+  .edit { grid-column: 1 / -1; display: none; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+  .item.editing .edit { display: flex; }
+  .edit select, .edit input[type=text] { background: #101315; color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; font: inherit; }
+  .edit label { font-size: 12px; color: var(--muted); }
+  .linkbtn { background: none; border: none; color: var(--muted); padding: 0; font-size: 12px; text-decoration: underline; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+  .gallery figure { margin: 0; background: var(--panel2); border-radius: 10px; overflow: hidden; }
+  .gallery img { width: 100%; height: 110px; object-fit: cover; display: block; cursor: zoom-in; }
+  .gallery figcaption { padding: 6px 8px; font-size: 11px; color: var(--muted); }
+  .gallery .bad { color: var(--amber); }
+  .seglist div { padding: 6px 8px; border-radius: 7px; font-size: 13px; } .seglist div.cited { background: #2a2410; }
+  .seglist .n { color: var(--muted); font-size: 11px; margin-right: 6px; } .seglist .sp { color: var(--accent); margin-right: 4px; }
+  .seglist .live { border-left: 2px solid var(--blue); }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none; place-items: center; z-index: 10; }
+  .modal.open { display: grid; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; width: min(640px, 92vw); display: flex; flex-direction: column; gap: 12px; }
+  .card textarea { width: 100%; min-height: 160px; background: #101315; color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 10px; font: inherit; }
+  .drop { border: 1.5px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); }
+  .lightbox img { max-width: 92vw; max-height: 88vh; border-radius: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Site Visit <span>Copilot</span></h1>
+  <div class="chips" id="health"></div>
+  <div class="spacer"></div>
+  <button id="btnNew">New visit (photos + transcript)</button>
+  <button id="btnSample">Load sample</button>
+  <button id="btnExport" disabled>Export JSON</button>
+</header>
+
+<main>
+  <section class="left">
+    <div class="cam">
+      <video id="video" playsinline muted autoplay></video>
+      <div class="hint" id="camHint">Start the camera, then start the call.<br>The copilot walks you through what's still missing.</div>
+      <div class="focus" id="focus">Capturing: <b id="focusLabel"></b></div>
+      <div class="coach" id="coach"></div>
+    </div>
+    <div class="controls">
+      <button id="btnCam">Start camera</button>
+      <button id="btnCall" class="primary">Start call</button>
+      <button id="btnSnap" disabled>Snap photo</button>
+      <label><input type="checkbox" id="watch" checked /> Auto-check camera</label>
+      <select id="camSelect" hidden></select>
+    </div>
+    <div class="panel">
+      <div class="captions"><div class="agent" id="agentLine">-</div><div class="user" id="userLine"></div></div>
+    </div>
+    <div class="panel" style="flex:1">
+      <div class="tabs"><button class="sel">Activity</button></div>
+      <div class="feed" id="feed"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="progress"><div id="progressBar"></div></div>
+    <div class="tabs" id="tabs">
+      <button data-tab="checklist" class="sel">Checklist</button>
+      <button data-tab="photos">Photos</button>
+      <button data-tab="transcript">Conversation</button>
+      <div class="counts" id="counts"></div>
+    </div>
+    <div class="body" id="tab-checklist"><div class="flags" id="flags"></div><div id="checklist"></div></div>
+    <div class="body" id="tab-photos" hidden><div class="gallery" id="gallery"></div></div>
+    <div class="body" id="tab-transcript" hidden><div class="seglist" id="segments"></div></div>
+  </section>
+</main>
+
+<div class="modal" id="newModal">
+  <div class="card">
+    <h3 style="margin:0">New site visit</h3>
+    <div class="drop" id="drop">Drop site photos here or <input type="file" id="photoInput" accept="image/*" multiple /></div>
+    <div id="photoCount" class="conf"></div>
+    <textarea id="transcriptInput" placeholder="Paste the meeting transcript (Speaker: text per line), or attach a .txt"></textarea>
+    <input type="file" id="transcriptFile" accept=".txt,.md" />
+    <div style="display:flex; gap:8px; justify-content:flex-end">
+      <button id="btnEmpty">Start empty (live only)</button>
+      <button id="btnCancel">Cancel</button>
+      <button id="btnAnalyze" class="primary">Analyze visit</button>
+    </div>
+  </div>
+</div>
+<div class="modal lightbox" id="lightbox"><img id="lightImg" /></div>
+
+<script src="static/js/opus-encoder.js"></script>
+<script src="static/js/audio-processor.js"></script>
+<script src="static/js/synced-audio-player.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const SID = crypto.randomUUID?.() || Math.random().toString(36).slice(2);
+let schema = null, visit = null, visitId = null, version = -1, editing = null, lastFlash = {};
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmt = (v) => Array.isArray(v) ? v.join(", ") : (v ?? "");
+
+// ── boot ────────────────────────────────────────────────────────────────
+(async function boot() {
+  schema = await fetch("api/schema").then((r) => r.json());
+  const h = await fetch("api/health").then((r) => r.json());
+  $("health").innerHTML = [["Gemini", h.gemini], ["Gradium", h.gradium], ["Tavily", h.tavily]]
+    .map(([n, ok]) => `<span class="chip ${ok ? "ok" : ""}">${n}${ok ? "" : " · no key"}</span>`).join("");
+  const saved = localStorage.getItem("visitId");
+  if (saved) { const r = await fetch(`api/visits/${saved}`); if (r.ok) return adopt(await r.json()); }
+  adopt(await fetch("api/visits/empty", { method: "POST" }).then((r) => r.json()));
+})();
+
+function adopt(state) {
+  visitId = state.id; localStorage.setItem("visitId", visitId); version = -1;
+  $("btnExport").disabled = false; render(state);
+}
+setInterval(async () => {
+  if (!visitId) return;
+  try {
+    const r = await fetch(`api/visits/${visitId}?since=${version}`);
+    if (!r.ok) return;
+    const s = await r.json();
+    if (!s.unchanged) render(s); else renderProgress(s.progress);
+  } catch {}
+}, 1200);
+
+// ── rendering ───────────────────────────────────────────────────────────
+function renderProgress(p) {
+  const pct = p && p.total ? Math.round((p.done / p.total) * 100) : (p?.stage === "done" ? 100 : 0);
+  $("progressBar").style.width = (p?.stage === "photos" ? pct : 0) + "%";
+}
+function statusClass(s) { return s === "needs human" ? "s-needs" : "s-" + s; }
+
+function render(s) {
+  const prev = visit?.result?.items || {};
+  visit = s; version = s.version;
+  renderProgress(s.progress);
+  const c = s.counts || {};
+  $("counts").innerHTML = `<span><b>${c.filled || 0}</b> filled</span><span><b>${c.missing || 0}</b> missing</span>` +
+    `<span><b style="color:var(--red)">${c.conflict || 0}</b> conflicts</span><span><b style="color:var(--amber)">${c["needs human"] || 0}</b> need you</span>`;
+  $("flags").innerHTML = (s.result.flags || []).map((f) =>
+    `<div class="flag ${f.level}" data-item="${esc(f.item_id || "")}">${esc(f.text)}<small>${esc(f.source || "")}</small></div>`).join("");
+  const items = s.result.items || {};
+  let html = "";
+  for (const b of schema.blocks) for (const seg of b.segments) {
+    const rows = seg.items.filter((i) => items[i.id]);
+    if (!rows.length) continue;
+    html += `<div class="seg"><h3>${esc(seg.title)}</h3>`;
+    for (const it of rows) html += itemHtml(it, items[it.id]);
+    html += `</div>`;
+  }
+  if (editing) { /* keep the open editor stable while polling */ }
+  $("checklist").innerHTML = html;
+  for (const [id, r] of Object.entries(items)) {
+    const before = prev[id];
+    if (before && (JSON.stringify(before.value) !== JSON.stringify(r.value) || before.status !== r.status)) flash(id);
+  }
+  if (editing) document.querySelector(`.item[data-id="${editing}"]`)?.classList.add("editing");
+  $("gallery").innerHTML = s.photos.map((p) => {
+    const bad = p.quality && p.quality.usable === false;
+    return `<figure><img src="api/visits/${visitId}/photos/${encodeURIComponent(p.name)}" data-zoom />` +
+      `<figcaption>${esc(p.name)}${p.source === "live" ? " · live" : ""}<br>${esc(p.caption || "analyzing…")}` +
+      `${bad ? `<br><span class="bad">${esc((p.quality.issues || []).join(", "))}</span>` : ""}</figcaption></figure>`;
+  }).join("") || `<div class="conf">No photos yet.</div>`;
+  const cited = new Set(Object.values(items).flatMap((r) => r.evidence.filter((e) => e.type === "transcript").map((e) => e.segment)));
+  $("segments").innerHTML = s.segments.map((g) =>
+    `<div id="seg-${g.idx}" class="${cited.has(g.idx) ? "cited" : ""} ${g.source === "live" ? "live" : ""}"><span class="n">#${g.idx}</span>` +
+    `${g.speaker ? `<span class="sp">${esc(g.speaker)}:</span>` : ""}${esc(g.text)}</div>`).join("") || `<div class="conf">No conversation yet.</div>`;
+  $("feed").innerHTML = s.events.slice().reverse().map((e) => `<div class="${e.kind}">${esc(e.text)}</div>`).join("");
+}
+
+function itemHtml(it, r) {
+  const empty = r.value == null || (Array.isArray(r.value) && !r.value.length) || r.value === "";
+  let ev = "";
+  for (const e of r.evidence || []) {
+    if (e.type === "photo") ev += `<img title="${esc(e.detail || e.file)}" src="api/visits/${visitId}/photos/${encodeURIComponent(e.file)}" data-zoom />`;
+    else if (e.type === "transcript") ev += `<span class="quote" data-seg="${e.segment}">#${e.segment} “${esc(e.quote)}”</span>`;
+    else if (e.type === "human") ev += `<span class="human">✓ confirmed by you</span>`;
+  }
+  const val = it.type === "image" ? (empty ? "No photo yet" : `${r.value.length} photo(s)`) : (empty ? "Not answered" : esc(fmt(r.value)));
+  return `<div class="item" data-id="${it.id}">
+    <div class="label">${esc(it.label)}</div>
+    <span class="status ${statusClass(r.status)}">${esc(r.status)}</span>
+    <div class="value ${empty ? "empty" : ""}">${val} ${r.confidence ? `<span class="conf">· ${Math.round(r.confidence * 100)}%</span>` : ""}
+      ${it.type !== "image" && it.type !== "signature" ? `<button class="linkbtn" data-edit="${it.id}">edit</button>` : ""}
+      ${it.type === "image" ? `<button class="linkbtn" data-upload="${it.id}">add photo</button>` : ""}</div>
+    ${r.note ? `<div class="note">${esc(r.note)}</div>` : ""}
+    ${ev ? `<div class="ev">${ev}</div>` : ""}
+    <div class="edit">${editorHtml(it, r)}</div>
+  </div>`;
+}
+
+function editorHtml(it, r) {
+  if (it.type === "radio") return `<select data-input>${["", ...it.options].map((o) =>
+    `<option ${o === r.value ? "selected" : ""} value="${esc(o)}">${esc(o || "-")}</option>`).join("")}</select>` + saveBtns(it);
+  if (it.type === "checkbox") return it.options.map((o) =>
+    `<label><input type="checkbox" data-opt value="${esc(o)}" ${(r.value || []).includes(o) ? "checked" : ""}/> ${esc(o)}</label>`).join("") + saveBtns(it);
+  return `<input type="text" data-input value="${esc(fmt(r.value))}" style="flex:1" />` + saveBtns(it);
+}
+const saveBtns = (it) => `<button class="primary" data-save="${it.id}">Save</button><button data-reset="${it.id}">Reset to AI</button>`;
+
+function flash(id) {
+  const el = document.querySelector(`.item[data-id="${id}"]`);
+  if (el) { el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }
+}
+
+// ── interactions ────────────────────────────────────────────────────────
+document.addEventListener("click", async (ev) => {
+  const t = ev.target;
+  if (t.dataset.zoom !== undefined) { $("lightImg").src = t.src; $("lightbox").classList.add("open"); return; }
+  if (t.closest("#lightbox")) { $("lightbox").classList.remove("open"); return; }
+  if (t.dataset.seg !== undefined) { switchTab("transcript"); $("seg-" + t.dataset.seg)?.scrollIntoView({ block: "center" }); return; }
+  const flag = t.closest(".flag");
+  if (flag?.dataset.item) { document.querySelector(`.item[data-id="${flag.dataset.item}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); flash(flag.dataset.item); return; }
+  if (t.dataset.edit) { editing = editing === t.dataset.edit ? null : t.dataset.edit; render(visit); return; }
+  if (t.dataset.save || t.dataset.reset) {
+    const id = t.dataset.save || t.dataset.reset, row = t.closest(".item");
+    let value = null;
+    if (t.dataset.save) {
+      const it = findItem(id);
+      value = it.type === "checkbox" ? [...row.querySelectorAll("[data-opt]:checked")].map((x) => x.value) : row.querySelector("[data-input]").value;
+    }
+    editing = null;
+    const r = await fetch(`api/visits/${visitId}/items/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value }) });
+    if (r.ok) render(await r.json()); else alert((await r.json()).detail);
+    return;
+  }
+  if (t.dataset.upload) { pickPhotos(); return; }
+});
+function findItem(id) { for (const b of schema.blocks) for (const s of b.segments) for (const i of s.items) if (i.id === id) return i; }
+function switchTab(name) {
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("sel", b.dataset.tab === name));
+  ["checklist", "photos", "transcript"].forEach((n) => ($("tab-" + n).hidden = n !== name));
+}
+$("tabs").addEventListener("click", (e) => { if (e.target.dataset.tab) switchTab(e.target.dataset.tab); });
+$("btnExport").onclick = () => (location.href = `api/visits/${visitId}/export`);
+$("btnSample").onclick = async () => adopt(await fetch("api/visits/sample", { method: "POST" }).then((r) => r.json()));
+
+function pickPhotos() {
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.multiple = true;
+  inp.onchange = async () => {
+    const fd = new FormData(); [...inp.files].forEach((f) => fd.append("photos", f));
+    await fetch(`api/visits/${visitId}/photos`, { method: "POST", body: fd });
+  };
+  inp.click();
+}
+
+// new visit modal
+let droppedFiles = [];
+$("btnNew").onclick = () => $("newModal").classList.add("open");
+$("btnCancel").onclick = () => $("newModal").classList.remove("open");
+$("photoInput").onchange = (e) => { droppedFiles = [...e.target.files]; $("photoCount").textContent = `${droppedFiles.length} photos selected`; };
+$("drop").ondragover = (e) => e.preventDefault();
+$("drop").ondrop = (e) => { e.preventDefault(); droppedFiles = [...e.dataTransfer.files].filter((f) => f.type.startsWith("image/")); $("photoCount").textContent = `${droppedFiles.length} photos selected`; };
+$("btnEmpty").onclick = async () => { $("newModal").classList.remove("open"); adopt(await fetch("api/visits/empty", { method: "POST" }).then((r) => r.json())); };
+$("btnAnalyze").onclick = async () => {
+  const fd = new FormData();
+  droppedFiles.forEach((f) => fd.append("photos", f));
+  fd.append("transcript", $("transcriptInput").value);
+  const tf = $("transcriptFile").files[0]; if (tf) fd.append("transcript_file", tf);
+  $("btnAnalyze").disabled = true;
+  try { adopt(await fetch("api/visits", { method: "POST", body: fd }).then((r) => r.json())); $("newModal").classList.remove("open"); }
+  finally { $("btnAnalyze").disabled = false; }
+};
+
+// ── camera ──────────────────────────────────────────────────────────────
+let camOn = false, camStream = null;
+async function openCam(deviceId) {
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 },
+    ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: "environment" }) } });
+  camStream?.getTracks().forEach((t) => t.stop()); camStream = stream; $("video").srcObject = stream;
+  await new Promise((ok) => ($("video").onloadedmetadata = ok));
+}
+$("btnCam").onclick = async () => {
+  try {
+    await openCam(localStorage.getItem("cam") || undefined).catch(() => openCam());
+    camOn = true; $("camHint").style.display = "none"; $("btnSnap").disabled = false; $("btnCam").textContent = "Camera on";
+    const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+    $("camSelect").innerHTML = cams.map((c, i) => `<option value="${c.deviceId}">${esc(c.label || "Camera " + (i + 1))}</option>`).join("");
+    $("camSelect").hidden = cams.length < 2;
+  } catch (e) { console.error(e); $("camHint").textContent = "Camera blocked: allow camera access (needs localhost or HTTPS)."; }
+};
+$("camSelect").onchange = async (e) => { await openCam(e.target.value); localStorage.setItem("cam", e.target.value); };
+
+function grabFrame(maxEdge = 1280) {
+  const v = $("video"); if (!camOn || !v.videoWidth) return null;
+  const s = Math.min(1, maxEdge / Math.max(v.videoWidth, v.videoHeight));
+  const c = document.createElement("canvas"); c.width = v.videoWidth * s; c.height = v.videoHeight * s;
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.85);
+}
+async function sendFrame(watch) {
+  const image = grabFrame(); if (!image || !callLive) return;
+  try { await fetch(`api/frames/${SID}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image, watch }) }); } catch {}
+}
+$("btnSnap").onclick = async () => {
+  const image = grabFrame(1600); if (!image) return;
+  const blob = await (await fetch(image)).blob();
+  const fd = new FormData(); fd.append("photos", blob, `snap_${Date.now()}.jpg`);
+  await fetch(`api/visits/${visitId}/photos`, { method: "POST", body: fd });
+};
+setInterval(() => { if (callLive && camOn && $("watch").checked) sendFrame(true); }, 3500);
+$("watch").onchange = () => { if (callLive) ws?.send(JSON.stringify({ type: "config", watch: $("watch").checked })); };
+
+function showCoach(msg) {
+  const el = $("coach"); if (!msg.coach && !msg.caption) return;
+  const good = (msg.captured || []).length > 0;
+  el.className = "coach " + (good ? "good" : (msg.quality && msg.quality.usable === false ? "bad" : ""));
+  el.innerHTML = (good ? `<b style="color:var(--green)">Saved → ${esc(msg.captured.join(", "))}</b><br>` : "") + esc(msg.coach || msg.caption);
+  el.style.display = "block"; clearTimeout(showCoach.t); showCoach.t = setTimeout(() => (el.style.display = "none"), 6000);
+}
+
+// ── voice call (gradbot: Gradium STT ↔ Gemini ↔ Gradium TTS) ────────────
+let ws = null, player = null, callLive = false, isRecording = false;
+$("btnCall").onclick = () => (callLive ? endCall() : startCall());
+async function startCall() {
+  $("btnCall").disabled = true;
+  try {
+    const audioConfig = await fetch("api/audio-config").then((r) => r.json());
+    player = new SyncedAudioPlayer({
+      basePath: "static/js", sampleRate: 24000, pcmOutput: audioConfig.pcm || false, echoCancellation: true,
+      onEncodedAudio: (opus) => { if (isRecording && ws?.readyState === WebSocket.OPEN) ws.send(opus); },
+      onText: (m) => showLine(m),
+      onEvent: (_t, m) => onCustom(m),
+    });
+    await player.start();
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    ws = new WebSocket(`${proto}//${location.host}${location.pathname.replace(/\/$/, "")}/ws/call`);
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "start", sid: SID, visit_id: visitId, watch: $("watch").checked }));
+      isRecording = true; callLive = true;
+      $("btnCall").textContent = "End call"; $("btnCall").classList.add("live"); $("btnCall").classList.remove("primary");
+    };
+    ws.onmessage = (e) => player.handleMessage(e.data);
+    ws.onclose = () => endCall();
+  } catch (e) { console.error(e); endCall(); }
+  finally { $("btnCall").disabled = false; }
+}
+function endCall() {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" }));
+  isRecording = false; callLive = false; ws?.close(); ws = null; player?.stop(); player = null;
+  $("btnCall").textContent = "Start call"; $("btnCall").classList.remove("live"); $("btnCall").classList.add("primary");
+  $("focus").style.display = "none";
+}
+function onCustom(m) {
+  if (m.type === "capture") sendFrame(false);
+  else if (m.type === "focus") { $("focusLabel").textContent = m.label; $("focus").style.display = "block"; flash(m.item_id);
+    document.querySelector(`.item[data-id="${m.item_id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); }
+  else if (m.type === "watch") showCoach(m);
+  else if (m.type === "error") console.error(m);
+}
+let curA = null, curU = null;
+function showLine({ text, turnIdx, isUser }) {
+  const el = isUser ? $("userLine") : $("agentLine");
+  if (isUser ? curU !== turnIdx : curA !== turnIdx) { el.textContent = ""; if (isUser) curU = turnIdx; else curA = turnIdx; }
+  el.textContent += text + " ";
+}
+</script>
+</body>
+</html>
