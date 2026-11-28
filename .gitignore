@@ -5,6 +5,9 @@ __pycache__/
 .pytest_cache/
 data/sample_visit/
 data/reonic-challenge/
+data/visits.db
+data/visits.db-wal
+data/visits.db-shm
 cases/*/photos/
 .gstack/
 .claude/

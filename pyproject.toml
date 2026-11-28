@@ -16,6 +16,8 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=8"]
+browser = ["playwright>=1.49"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["browser: real Chromium browser end-to-end tests"]

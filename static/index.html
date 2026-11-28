@@ -146,6 +146,10 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
     <span data-i18n="report">Report</span>
   </button>
+  <button class="kyc-menu-item" id="mVisits" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18"/><path d="M3 12h18"/><path d="M3 17h12"/></svg>
+    <span data-i18n="visits">Visits</span>
+  </button>
   <button class="kyc-menu-item" id="mPhotos" type="button">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
     <span data-i18n="tabPhotos">Photos</span>
@@ -262,6 +266,10 @@
     </div>
     <div class="dialog-body">
       <div class="field">
+        <label class="field-label" for="newVisitTitle" data-i18n="visitLabel">Customer / address (optional)</label>
+        <input class="input" id="newVisitTitle" type="text" maxlength="120" placeholder="e.g. Müller · Hauptstr. 12" />
+      </div>
+      <div class="field">
         <span class="field-label" data-i18n="sitePhotos">Site photos</span>
         <label class="dropzone" id="drop" for="photoInput">
           <div class="dropzone-icon" aria-hidden="true">
@@ -287,6 +295,37 @@
         <button class="btn btn-outline btn-sm" id="btnCancel" type="button" data-i18n="cancel">Cancel</button>
         <button class="btn btn-default btn-sm primary" id="btnAnalyze" type="button" data-i18n="analyzeVisit">Analyze visit</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- Saved Visits Switcher -->
+<div class="modal" id="visitsModal" role="dialog" aria-modal="true" aria-labelledby="visitsModalTitle">
+  <div class="dialog">
+    <div class="dialog-header">
+      <div>
+        <h3 class="dialog-title" id="visitsModalTitle" data-i18n="visitsTitle">Saved visits</h3>
+        <p class="dialog-desc" data-i18n="visitsDesc">Switch between site visits or label the current customer home.</p>
+      </div>
+      <button class="btn btn-ghost btn-icon" type="button" data-close="visitsModal" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label class="field-label" for="visitTitleInput" data-i18n="currentVisit">Current visit label</label>
+        <div class="visit-rename-bar">
+          <input class="input" id="visitTitleInput" type="text" maxlength="120" placeholder="e.g. Müller · Hauptstr. 12" />
+          <button class="btn btn-outline btn-sm" id="btnSaveVisitTitle" type="button" data-i18n="save">Save</button>
+        </div>
+      </div>
+      <div class="modal-notice warn" id="visitsNotice" hidden></div>
+      <div class="visits-list" id="visitsList"></div>
+      <div id="visitsEmpty"></div>
+    </div>
+    <div class="dialog-footer">
+      <button class="btn btn-outline btn-sm" id="btnNewEmptyFromVisits" type="button" data-i18n="newEmptyVisit">New empty visit</button>
+      <button class="btn btn-default btn-sm primary" type="button" data-close="visitsModal" data-i18n="close">Close</button>
     </div>
   </div>
 </div>
@@ -526,6 +565,12 @@ const I18N_X = {
     signerName: "Customer name (optional)", signerPlaceholder: "e.g. Maria Weber",
     signHere: "Sign here", signBtn: "Sign", resignBtn: "Re-sign", clear: "Clear",
     saveSignature: "Save signature", sigSaved: "Signature saved", sigBlankError: "Please sign before saving.",
+    visits: "Visits", visitsTitle: "Saved visits", visitsDesc: "Switch between site visits or label the current customer home.",
+    visitLabel: "Customer / address (optional)", visitLabelPlaceholder: "e.g. Müller · Hauptstr. 12",
+    currentVisit: "Current visit label", activeVisit: "Active", unnamedVisit: "Site visit",
+    deleteVisit: "Delete visit", deletePhoto: "Delete photo", slotAuto: "Auto (AI)",
+    photoDeleted: "Photo deleted", visitSaved: "Visit label saved", noVisitsYet: "No saved visits yet.",
+    newEmptyVisit: "New empty visit",
   },
   es: {
     report: "Informe", notPossible: "No posible", thisProject: "Este proyecto:",
@@ -552,6 +597,12 @@ const I18N_X = {
     signerName: "Nombre del cliente (opcional)", signerPlaceholder: "p. ej. María López",
     signHere: "Firmar aquí", signBtn: "Firmar", resignBtn: "Volver a firmar", clear: "Borrar",
     saveSignature: "Guardar firma", sigSaved: "Firma guardada", sigBlankError: "Firma antes de guardar.",
+    visits: "Visitas", visitsTitle: "Visitas guardadas", visitsDesc: "Cambia entre visitas técnicas o etiqueta el domicilio actual.",
+    visitLabel: "Cliente / dirección (opcional)", visitLabelPlaceholder: "p. ej. García · Calle Mayor 12",
+    currentVisit: "Etiqueta de la visita actual", activeVisit: "Activa", unnamedVisit: "Visita técnica",
+    deleteVisit: "Eliminar visita", deletePhoto: "Eliminar foto", slotAuto: "Auto (IA)",
+    photoDeleted: "Foto eliminada", visitSaved: "Etiqueta guardada", noVisitsYet: "Aún no hay visitas guardadas.",
+    newEmptyVisit: "Nueva visita vacía",
   },
   de: {
     report: "Bericht", notPossible: "Nicht möglich", thisProject: "Dieses Projekt:",
@@ -578,6 +629,12 @@ const I18N_X = {
     signerName: "Name des Kunden (optional)", signerPlaceholder: "z. B. Maria Weber",
     signHere: "Hier unterschreiben", signBtn: "Unterschreiben", resignBtn: "Neu unterschreiben", clear: "Löschen",
     saveSignature: "Unterschrift speichern", sigSaved: "Unterschrift gespeichert", sigBlankError: "Bitte zuerst unterschreiben.",
+    visits: "Termine", visitsTitle: "Gespeicherte Termine", visitsDesc: "Zwischen Vor-Ort-Terminen wechseln oder Adresse benennen.",
+    visitLabel: "Kunde / Adresse (optional)", visitLabelPlaceholder: "z. B. Müller · Hauptstr. 12",
+    currentVisit: "Aktuelle Terminbezeichnung", activeVisit: "Aktiv", unnamedVisit: "Vor-Ort-Termin",
+    deleteVisit: "Termin löschen", deletePhoto: "Foto löschen", slotAuto: "Auto (KI)",
+    photoDeleted: "Foto gelöscht", visitSaved: "Bezeichnung gespeichert", noVisitsYet: "Noch keine gespeicherten Termine.",
+    newEmptyVisit: "Neuer leerer Termin",
   },
   fr: {
     report: "Rapport", notPossible: "Impossible", thisProject: "Ce projet :",
@@ -604,6 +661,12 @@ const I18N_X = {
     signerName: "Nom du client (facultatif)", signerPlaceholder: "ex. Marie Laurent",
     signHere: "Signer ici", signBtn: "Signer", resignBtn: "Re-signer", clear: "Effacer",
     saveSignature: "Enregistrer la signature", sigSaved: "Signature enregistrée", sigBlankError: "Veuillez signer avant d’enregistrer.",
+    visits: "Visites", visitsTitle: "Visites enregistrées", visitsDesc: "Basculez entre vos visites ou nommez le logement actuel.",
+    visitLabel: "Client / adresse (facultatif)", visitLabelPlaceholder: "ex. Dupont · 12 rue Pasteur",
+    currentVisit: "Nom de la visite actuelle", activeVisit: "Active", unnamedVisit: "Visite technique",
+    deleteVisit: "Supprimer la visite", deletePhoto: "Supprimer la photo", slotAuto: "Auto (IA)",
+    photoDeleted: "Photo supprimée", visitSaved: "Nom enregistré", noVisitsYet: "Aucune visite enregistrée.",
+    newEmptyVisit: "Nouvelle visite vide",
   },
   pt: {
     report: "Relatório", notPossible: "Não possível", thisProject: "Este projeto:",
@@ -630,6 +693,12 @@ const I18N_X = {
     signerName: "Nome do cliente (opcional)", signerPlaceholder: "ex. Maria Silva",
     signHere: "Assinar aqui", signBtn: "Assinar", resignBtn: "Assinar novamente", clear: "Limpar",
     saveSignature: "Guardar assinatura", sigSaved: "Assinatura guardada", sigBlankError: "Assine antes de guardar.",
+    visits: "Visitas", visitsTitle: "Visitas guardadas", visitsDesc: "Alterne entre visitas ou identifique o local atual.",
+    visitLabel: "Cliente / morada (opcional)", visitLabelPlaceholder: "ex. Silva · Rua Principal 12",
+    currentVisit: "Identificação da visita atual", activeVisit: "Ativa", unnamedVisit: "Visita técnica",
+    deleteVisit: "Eliminar visita", deletePhoto: "Eliminar foto", slotAuto: "Auto (IA)",
+    photoDeleted: "Foto eliminada", visitSaved: "Identificação guardada", noVisitsYet: "Ainda sem visitas guardadas.",
+    newEmptyVisit: "Nova visita vazia",
   },
 };
 for (const [l, v] of Object.entries(I18N_X)) Object.assign(I18N[l] || (I18N[l] = {}), v);
@@ -696,6 +765,8 @@ function applyI18n() {
   });
   $("transcriptInput").placeholder = t("transcriptPlaceholder");
   if ($("sigSignerInput")) $("sigSignerInput").placeholder = t("signerPlaceholder");
+  if ($("newVisitTitle")) $("newVisitTitle").placeholder = t("visitLabelPlaceholder");
+  if ($("visitTitleInput")) $("visitTitleInput").placeholder = t("visitLabelPlaceholder");
   $("btnCamLabel").textContent = camOn ? t("camOn") : t("startCam");
   $("btnCallLabel").textContent = callLive ? t("endCall") : t("startCall");
   const muteLabel = micMuted ? t("unmuteMic") : t("muteMic");
@@ -968,15 +1039,25 @@ function render(s) {
   renderScope(s);
 
   // Photos modal content
+  const photoSlots = ordered.filter(({ it }) => it.type === "image").map(({ it }) => it);
+  const slotLabelMap = Object.fromEntries(photoSlots.map((it) => [it.id, cleanLabel(it.label)]));
   if ((s.photos || []).length) {
     $("gallery").innerHTML = s.photos.map((p) => {
       const bad = p.quality && p.quality.usable === false;
       const issuesText = (p.quality?.issues || []).map((iss) => tr(iss)).join(", ");
+      const aiSlots = (p.assigned_slots || []).map((id) => slotLabelMap[id]).filter(Boolean);
+      const autoText = !p.slot_id && aiSlots.length ? `${t("slotAuto")} · ${aiSlots[0]}` : t("slotAuto");
+      const slotOpts = `<option value="" ${!p.slot_id ? "selected" : ""}>${esc(autoText)}</option>` +
+        photoSlots.map((sl) => `<option value="${esc(sl.id)}" ${p.slot_id === sl.id ? "selected" : ""}>${esc(cleanLabel(sl.label))}</option>`).join("");
       return `<figure class="photo-card"><div class="photo-thumb"><img src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(p.name)}" alt="${esc(p.name)}" data-zoom />` +
         `${p.source === "live" ? `<span class="photo-live-tag">${esc(t("live"))}</span>` : ""}</div>` +
         `<figcaption><div class="photo-name" title="${esc(p.name)}">${esc(p.name)}</div>` +
         `<div class="photo-caption">${esc(p.caption ? tr(p.caption) : t("analyzing"))}</div>` +
-        `${bad ? `<div class="photo-issues">${esc(issuesText)}</div>` : ""}</figcaption></figure>`;
+        `${bad ? `<div class="photo-issues">${esc(issuesText)}</div>` : ""}` +
+        `<div class="photo-card-controls"><select class="select photo-slot-select" data-photo-slot="${esc(p.name)}" aria-label="Photo slot">${slotOpts}</select>` +
+        `<button class="btn btn-ghost btn-icon photo-del-btn" type="button" data-photo-del="${esc(p.name)}" title="${esc(t("deletePhoto"))}" aria-label="${esc(t("deletePhoto"))}">` +
+        `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></button></div>` +
+        `</figcaption></figure>`;
     }).join("");
   } else {
     $("gallery").innerHTML = `<div class="empty-state" style="grid-column: 1 / -1">` +
@@ -1175,6 +1256,7 @@ $("btnMobileExpand").onclick = () => {
 };
 $("btnRailReport").onclick = () => openReport();
 $("btnReport").onclick = () => openReport();
+$("mVisits").onclick = () => openVisits();
 $("mPhotos").onclick = () => openModal("photosModal");
 $("mTranscript").onclick = () => openModal("transcriptModal");
 $("mScope").onclick = () => openModal("scopeModal");
@@ -1189,6 +1271,81 @@ $("btnSample").onclick = async () => {
   else showCoach({ coach: await readError(r), quality: { usable: false } });
 };
 $("btnAddPhotos").onclick = () => pickPhotos();
+
+async function openVisits() {
+  $("visitsNotice").hidden = true;
+  $("visitTitleInput").value = visit?.title || "";
+  openModal("visitsModal");
+  await loadVisitsList();
+}
+
+async function loadVisitsList() {
+  try {
+    const r = await fetch("api/visits");
+    if (!r.ok) throw new Error(await readError(r));
+    const rows = (await r.json()).visits || [];
+    if (!rows.length) {
+      $("visitsList").innerHTML = "";
+      $("visitsEmpty").innerHTML = `<div class="empty-state"><div class="empty-title">${esc(t("noVisitsYet"))}</div></div>`;
+      return;
+    }
+    $("visitsEmpty").innerHTML = "";
+    $("visitsList").innerHTML = rows.map((v) => {
+      const isCur = v.id === visitId;
+      const when = new Date((v.updated || v.created || 0) * 1000).toLocaleString(currentLang, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      const title = v.title || `${t("unnamedVisit")} · ${when}`;
+      const conflicts = num(v.counts?.conflict);
+      return `<div class="visit-row ${isCur ? "active" : ""}">` +
+        `<button type="button" class="visit-row-main" data-open-visit="${esc(v.id)}">` +
+        `<div class="visit-row-top"><span class="visit-row-title">${esc(title)}</span>` +
+        `${isCur ? `<span class="visit-pill active">${esc(t("activeVisit"))}</span>` : ""}` +
+        `${conflicts > 0 ? `<span class="visit-pill conflict">${num(conflicts)} ${esc(conflicts === 1 ? t("conflict") : t("conflicts"))}</span>` : ""}</div>` +
+        `<div class="visit-row-meta"><span>${num(v.done)} / ${num(v.total)}</span><span>${esc(t("photoCount")(num(v.photo_count)))}</span><span>${esc(when)}</span></div>` +
+        `</button>` +
+        `<button type="button" class="btn btn-ghost btn-icon photo-del-btn" data-del-visit="${esc(v.id)}" title="${esc(t("deleteVisit"))}" aria-label="${esc(t("deleteVisit"))}">` +
+        `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></button></div>`;
+    }).join("");
+  } catch (e) {
+    $("visitsNotice").textContent = e?.message || t("sendFailed");
+    $("visitsNotice").hidden = false;
+  }
+}
+
+$("btnSaveVisitTitle").onclick = async () => {
+  if (!visitId) return;
+  const title = $("visitTitleInput").value.trim();
+  const r = await fetch(`api/visits/${encodeURIComponent(visitId)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }),
+  });
+  if (r.ok) {
+    render(await r.json());
+    await loadVisitsList();
+    showCoach({ coach: t("visitSaved"), quality: { usable: true } });
+  } else {
+    $("visitsNotice").textContent = await readError(r);
+    $("visitsNotice").hidden = false;
+  }
+};
+$("visitTitleInput").onkeydown = (e) => { if (e.key === "Enter") $("btnSaveVisitTitle").click(); };
+$("btnNewEmptyFromVisits").onclick = async () => {
+  const r = await fetch("api/visits/empty", { method: "POST" });
+  if (r.ok) {
+    adopt(await r.json());
+    closeModal("visitsModal");
+  }
+};
+
+$("gallery").addEventListener("change", async (ev) => {
+  const selEl = ev.target.closest("[data-photo-slot]");
+  if (!selEl || !visitId) return;
+  const name = selEl.dataset.photoSlot;
+  const item_id = selEl.value || null;
+  const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(name)}/slot`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item_id }),
+  });
+  if (r.ok) render(await r.json());
+  else showPhotosNotice(await readError(r), true);
+});
 
 document.addEventListener("click", async (ev) => {
   const el = ev.target;
@@ -1368,7 +1525,50 @@ document.addEventListener("click", async (ev) => {
     else { alert(await readError(r)); if (visit) render(visit); }
     return;
   }
-  if (el.closest("[data-upload]")) { ev.stopPropagation(); pickPhotos(); return; }
+  const openVisitBtn = el.closest("[data-open-visit]");
+  if (openVisitBtn) {
+    const id = openVisitBtn.dataset.openVisit;
+    const r = await fetch(`api/visits/${encodeURIComponent(id)}`);
+    if (r.ok) { adopt(await r.json()); closeModal("visitsModal"); }
+    else { $("visitsNotice").textContent = await readError(r); $("visitsNotice").hidden = false; }
+    return;
+  }
+  const delVisitBtn = el.closest("[data-del-visit]");
+  if (delVisitBtn) {
+    ev.stopPropagation();
+    const id = delVisitBtn.dataset.delVisit;
+    const r = await fetch(`api/visits/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!r.ok) { $("visitsNotice").textContent = await readError(r); $("visitsNotice").hidden = false; return; }
+    if (id === visitId) {
+      const listRes = await fetch("api/visits").then((x) => x.json()).catch(() => ({ visits: [] }));
+      const next = (listRes.visits || [])[0];
+      if (next) {
+        const nr = await fetch(`api/visits/${encodeURIComponent(next.id)}`);
+        if (nr.ok) adopt(await nr.json());
+      } else {
+        adopt(await fetch("api/visits/empty", { method: "POST" }).then((x) => x.json()));
+      }
+      $("visitTitleInput").value = visit?.title || "";
+    }
+    await loadVisitsList();
+    return;
+  }
+  const delPhotoBtn = el.closest("[data-photo-del]");
+  if (delPhotoBtn && visitId) {
+    ev.stopPropagation();
+    const name = delPhotoBtn.dataset.photoDel;
+    const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(name)}`, { method: "DELETE" });
+    if (r.ok) { render(await r.json()); showPhotosNotice(t("photoDeleted"), false); }
+    else showPhotosNotice(await readError(r), true);
+    return;
+  }
+  const uploadBtn = el.closest("[data-upload]");
+  if (uploadBtn) {
+    ev.stopPropagation();
+    const slot = uploadBtn.dataset.upload;
+    pickPhotos(slot && slot !== "any" ? slot : null);
+    return;
+  }
 
   const toggleEl = el.closest("[data-toggle]");
   if (toggleEl && !el.closest("[data-zoom]")) {
@@ -1395,12 +1595,13 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-function pickPhotos() {
+function pickPhotos(slotId = null) {
   if (!visitId) return;
   const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.multiple = true;
   inp.onchange = async () => {
     if (!inp.files.length) return;
     const fd = new FormData(); [...inp.files].forEach((f) => fd.append("photos", f));
+    if (slotId) fd.append("slot_id", slotId);
     const inModal = $("photosModal").classList.contains("open");
     try {
       const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/photos`, { method: "POST", body: fd });
@@ -1452,6 +1653,7 @@ $("btnEmpty").onclick = async () => {
 $("btnAnalyze").onclick = async () => {
   const fd = new FormData();
   droppedFiles.forEach((f) => fd.append("photos", f));
+  fd.append("title", ($("newVisitTitle")?.value || "").trim());
   fd.append("transcript", $("transcriptInput").value);
   const tf = $("transcriptFile").files[0]; if (tf) fd.append("transcript_file", tf);
   $("btnAnalyze").disabled = true;
@@ -1460,6 +1662,7 @@ $("btnAnalyze").onclick = async () => {
     if (r.ok) {
       adopt(await r.json());
       droppedFiles = [];
+      if ($("newVisitTitle")) $("newVisitTitle").value = "";
       $("photoInput").value = "";
       $("photoCount").textContent = "";
       $("transcriptInput").value = "";
@@ -1502,7 +1705,7 @@ function openReport() {
   const flags = (s.result.flags || []).map((f) => `<div class="flag ${esc(f.level)}"><div class="flag-content">${esc(tr(f.text))}</div></div>`).join("");
   $("reportCard").innerHTML = `
     <div class="dialog-header"><div>
-      <h3 class="dialog-title">${esc(t("reportTitle"))}</h3>
+      <h3 class="dialog-title">${esc(s.title ? `${t("reportTitle")} · ${s.title}` : t("reportTitle"))}</h3>
       <p class="dialog-desc">${esc(new Date().toLocaleString(currentLang))} · ${esc(tf("questionsDone", { d: done, total: asked.length }))}</p>
     </div><button class="btn btn-ghost btn-icon" id="rX" type="button" aria-label="${esc(t("close"))}">✕</button></div>
     <div class="dialog-body">

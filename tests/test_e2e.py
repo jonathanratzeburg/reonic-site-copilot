@@ -115,6 +115,7 @@ async def _default_fake_backend(model, system, parts):
 @pytest.fixture()
 def client(monkeypatch):
     main.VISITS.clear()
+    main.STORE.clear()
     main.LIVE.clear()
     main._TRANSLATED_SCHEMAS.clear()
     main._TRANSLATION_CACHE.clear()
@@ -125,6 +126,7 @@ def client(monkeypatch):
         yield c
     gemini.set_backend(None)
     main.LIVE.clear()
+    main.STORE.clear()
 
 
 def _wait_batch_done(client: TestClient, visit_id: str, timeout: float = 5.0) -> dict:
@@ -1022,3 +1024,122 @@ def test_conflict_choices_manual_not_possible_and_signature_lifecycle(client, mo
     assert cleared.status_code == 200
     assert cleared.json()["result"]["items"]["customer_signature"]["status"] == "needs human"
     assert client.get(sig_url).status_code == 404
+
+
+# ── 8. SQLite persistence, visit management, targeted photo slots & demo ────
+
+
+def test_sqlite_persistence_survives_restart_and_visit_management(client, tmp_path, monkeypatch):
+    from copilot import store
+
+    db_path = tmp_path / "visits.db"
+    disk_store = store.VisitStore(db_path)
+    monkeypatch.setattr(main, "STORE", disk_store)
+    main.VISITS.clear()
+
+    # Create visit with title, photo, override, not-possible, and signature
+    r = client.post(
+        "/api/visits",
+        files=[("photos", ("roof.jpg", _jpeg(), "image/jpeg"))],
+        data={"title": "Müller · Hauptstr. 12", "transcript": TRANSCRIPT_TEXT},
+    )
+    assert r.status_code == 200
+    vid = r.json()["id"]
+    _wait_batch_done(client, vid)
+    client.post(f"/api/visits/{vid}/items/installer_notes", json={"value": "South gable"})
+    client.post(f"/api/visits/{vid}/items/photo_access_path/not-possible", json={"reason": "Locked door"})
+    sig_b64 = "data:image/png;base64," + base64.b64encode(_sig_png()).decode()
+    client.post(f"/api/visits/{vid}/signatures/customer_signature", json={"image": sig_b64, "signer": "Hans Müller"})
+
+    # Rename visit
+    patched = client.patch(f"/api/visits/{vid}", json={"title": "Müller · Hauptstr. 12A"})
+    assert patched.status_code == 200 and patched.json()["title"] == "Müller · Hauptstr. 12A"
+
+    # Simulate a full server restart: wipe in-memory VISITS and open a brand-new SQLite connection
+    main.VISITS.clear()
+    disk_store.close()
+    reopened_store = store.VisitStore(db_path)
+    monkeypatch.setattr(main, "STORE", reopened_store)
+
+    # Visit list and full visit state (including photo bytes + signature PNG) survive restart!
+    listing = client.get("/api/visits").json()["visits"]
+    assert len(listing) == 1 and listing[0]["id"] == vid and listing[0]["title"] == "Müller · Hauptstr. 12A"
+    assert listing[0]["photo_count"] == 1 and listing[0]["signed"] is True
+
+    reloaded = client.get(f"/api/visits/{vid}").json()
+    assert reloaded["title"] == "Müller · Hauptstr. 12A"
+    assert reloaded["result"]["items"]["installer_notes"]["value"] == "South gable"
+    assert reloaded["result"]["items"]["photo_access_path"]["status"] == "not possible"
+    assert reloaded["result"]["items"]["customer_signature"]["value"] == "Signed by Hans Müller"
+    assert client.get(f"/api/visits/{vid}/photos/roof.jpg").status_code == 200
+    assert client.get(f"/api/visits/{vid}/signatures/customer_signature").status_code == 200
+
+    # Active live call protects visit from deletion (409); ending call allows deletion (200 -> 404)
+    main.LIVE["active-sid-keep"] = main.Live(sid="active-sid-keep", visit=main.VISITS[vid])
+    assert client.delete(f"/api/visits/{vid}").status_code == 409
+    main.LIVE.pop("active-sid-keep", None)
+    assert client.delete(f"/api/visits/{vid}").status_code == 200
+    assert client.get(f"/api/visits/{vid}").status_code == 404
+    assert client.delete(f"/api/visits/{vid}").status_code == 404
+    reopened_store.close()
+
+
+def test_targeted_photo_slot_upload_reassign_and_delete(client):
+    vid = client.post("/api/visits/empty").json()["id"]
+
+    # Invalid slot_id -> 400
+    bad_slot = client.post(
+        f"/api/visits/{vid}/photos",
+        files=[("photos", ("custom.jpg", _jpeg(), "image/jpeg"))],
+        data={"slot_id": "roof_type"},  # radio, not an image slot
+    )
+    assert bad_slot.status_code == 400
+
+    # Upload targeting photo_meter_cabinet_open pins photo immediately even though fake Gemini defaults to photo_access_path
+    r = client.post(
+        f"/api/visits/{vid}/photos",
+        files=[("photos", ("custom.jpg", _jpeg(), "image/jpeg"))],
+        data={"slot_id": "photo_meter_cabinet_open"},
+    )
+    assert r.status_code == 200 and r.json()["slot_id"] == "photo_meter_cabinet_open"
+    s1 = _wait_batch_done(client, vid)
+    assert s1["result"]["items"]["photo_meter_cabinet_open"]["value"] == ["custom.jpg"]
+    assert s1["result"]["items"]["photo_access_path"]["status"] == "missing"
+    p_meta = next(p for p in s1["photos"] if p["name"] == "custom.jpg")
+    assert p_meta["slot_id"] == "photo_meter_cabinet_open"
+
+    # Reassign photo to photo_roof_overview
+    reassigned = client.post(f"/api/visits/{vid}/photos/custom.jpg/slot", json={"item_id": "photo_roof_overview"})
+    assert reassigned.status_code == 200
+    items = reassigned.json()["result"]["items"]
+    assert items["photo_roof_overview"]["value"] == ["custom.jpg"]
+    assert items["photo_meter_cabinet_open"]["status"] == "missing"
+
+    # Reset photo slot back to Auto (AI) -> falls back to fake Gemini's photo_access_path slot
+    auto = client.post(f"/api/visits/{vid}/photos/custom.jpg/slot", json={"item_id": None})
+    assert auto.status_code == 200
+    assert auto.json()["result"]["items"]["photo_access_path"]["value"] == ["custom.jpg"]
+    assert auto.json()["result"]["items"]["photo_roof_overview"]["status"] == "missing"
+
+    # Invalid photo / slot -> 404 / 400
+    assert client.post(f"/api/visits/{vid}/photos/nope.jpg/slot", json={"item_id": "photo_roof_overview"}).status_code == 404
+    assert client.post(f"/api/visits/{vid}/photos/custom.jpg/slot", json={"item_id": "roof_type"}).status_code == 400
+
+    # Delete photo removes it from photos & checklist
+    deleted = client.delete(f"/api/visits/{vid}/photos/custom.jpg")
+    assert deleted.status_code == 200
+    assert deleted.json()["photos"] == []
+    assert deleted.json()["result"]["items"]["photo_access_path"]["status"] == "missing"
+    assert client.delete(f"/api/visits/{vid}/photos/custom.jpg").status_code == 404
+
+
+def test_builtin_sample_visit_fallback_when_no_external_data(client, tmp_path, monkeypatch):
+    # When neither sample_visit nor reonic-challenge exists, Load sample creates a populated built-in demo visit
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    monkeypatch.setattr(main, "SAMPLE_VISIT", tmp_path / "data" / "sample_visit")
+    r = client.post("/api/visits/sample")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["title"] == "Sample visit · Musterstr. 14"
+    assert len(body["photos"]) == 1 and len(body["segments"]) >= 6
+    _wait_batch_done(client, body["id"])

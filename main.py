@@ -55,7 +55,7 @@ GEMINI_OPENAI_UPSTREAM = (
 
 import gradbot  # noqa: E402  (env mapping above must run first)
 
-from copilot import engine, gemini, guard  # noqa: E402
+from copilot import engine, gemini, guard, store  # noqa: E402
 from copilot import schema as schema_mod  # noqa: E402
 
 gradbot.init_logging()
@@ -105,7 +105,8 @@ SAMPLE_VISIT = ROOT / "data" / "sample_visit"
 app = fastapi.FastAPI(title="Site Visit Copilot")
 app.add_middleware(guard.Guard)  # size limits, rate limits, optional COPILOT_PASSWORD (see SECURITY.md)
 VISITS: dict[str, engine.Visit] = {}
-MAX_VISITS = int(os.getenv("MAX_VISITS", "200"))  # visits live in memory: keep the most recent ones
+MAX_VISITS = int(os.getenv("MAX_VISITS", "200"))  # keep the most recent visits (memory + SQLite)
+STORE = store.VisitStore(os.getenv("VISITS_DB", str(ROOT / "data" / "visits.db")))
 SCHEMA = schema_mod.load()
 _TRANSLATED_SCHEMAS: dict[str, dict] = {}
 _TRANSLATION_CACHE: dict[tuple[str, str], str] = {}
@@ -121,31 +122,53 @@ async def _no_stale_page(request: fastapi.Request, call_next):
     return resp
 
 
-def _visit(visit_id: str) -> engine.Visit:
+def _get_visit(visit_id: str) -> engine.Visit | None:
     v = VISITS.get(visit_id)
+    if v is not None:
+        return v
+    loaded = STORE.load(visit_id)
+    if loaded is not None:
+        loaded._persist = STORE.save
+        VISITS[loaded.id] = loaded
+    return loaded
+
+
+def _visit(visit_id: str) -> engine.Visit:
+    v = _get_visit(visit_id)
     if v is None:
         raise fastapi.HTTPException(404, "Unknown visit")
     return v
 
 
-def _new_visit() -> engine.Visit:
-    v = engine.Visit(schema=SCHEMA)
+def _new_visit(title: str = "") -> engine.Visit:
+    v = engine.Visit(schema=SCHEMA, title=(title or "").strip()[:120])
     v.blocks_off = engine.default_blocks_off(SCHEMA)  # the project decides which blocks apply
+    v._persist = STORE.save
     in_call = {live.visit.id for live in LIVE.values()}
     for old in [k for k in VISITS if k not in in_call][: max(0, len(VISITS) - MAX_VISITS + 1)]:
         VISITS.pop(old, None)  # oldest first; never a visit that is on a live call
     VISITS[v.id] = v
     engine.fuse(v)
+    STORE.prune(MAX_VISITS, keep_ids=in_call | {v.id})
     return v
 
 
 def _state(v: engine.Visit) -> dict:
+    image_ids = {i.id for i in v.items if i.type == "image"}
+    photo_to_slots: dict[str, list[str]] = {}
+    for iid, r in v.result.get("items", {}).items():
+        if iid in image_ids and isinstance(r.get("value"), list):
+            for fname in r["value"]:
+                photo_to_slots.setdefault(fname, []).append(iid)
     return {
-        "id": v.id, "version": v.version, "progress": v.progress,
+        "id": v.id, "title": v.title, "created": v.created, "updated": v.updated,
+        "version": v.version, "progress": v.progress,
         "result": v.result, "counts": engine.status_counts(v),
         "photos": [{"name": n, "source": p["source"],
                     "caption": (p.get("analysis") or {}).get("caption", ""),
-                    "quality": (p.get("analysis") or {}).get("quality")}
+                    "quality": (p.get("analysis") or {}).get("quality"),
+                    "slot_id": v.photo_slots.get(n),
+                    "assigned_slots": photo_to_slots.get(n, [])}
                    for n, p in v.photos.items()],
         "segments": v.segments[-400:],
         "events": v.events[-60:],
@@ -273,10 +296,63 @@ async def health():
             "vision_model": gemini.MODEL, "schema": SCHEMA.get("id")}
 
 
+def _builtin_demo_visit(v: engine.Visit) -> None:
+    """Lightweight built-in demo when neither data/sample_visit nor Reonic's zip is present."""
+    import io
+    from PIL import Image, ImageDraw
+
+    v.title = "Sample visit · Musterstr. 14"
+    # 1. Old wooden meter board with screw fuses
+    img = Image.new("RGB", (640, 480), (210, 205, 195))
+    d = ImageDraw.Draw(img)
+    d.rectangle([120, 40, 520, 440], fill=(130, 85, 45), outline=(60, 35, 15), width=6)
+    d.rectangle([180, 80, 460, 250], fill=(30, 30, 34), outline=(90, 90, 95), width=4)
+    d.rectangle([230, 120, 410, 165], fill=(220, 220, 215))
+    d.text((255, 136), "048291 kWh", fill=(10, 10, 10))
+    for cx in (200, 280, 360, 440):
+        d.ellipse([cx - 22, 295, cx + 22, 339], fill=(240, 238, 230), outline=(70, 70, 70), width=3)
+        d.ellipse([cx - 10, 307, cx + 10, 327], fill=(180, 60, 45))
+    d.text((190, 365), "OLD WOODEN BOARD - SCREW FUSES", fill=(255, 245, 220))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=88)
+    engine.add_photo(v, "demo_meter_cabinet.jpg", buf.getvalue())
+
+    transcript = "\n".join([
+        "Consultant: Which products are you interested in?",
+        "Homeowner: We want solar panels, a battery, and a heat pump.",
+        "Consultant: How is hot water supplied today?",
+        "Homeowner: Just a combi boiler, no hot water tank.",
+        "Consultant: Does the meter cabinet need replacement?",
+        "Homeowner: No, the meter cabinet is fine, no replacement needed.",
+        "Consultant: How far is the outdoor unit from the neighbour?",
+        "Homeowner: Less than 3 meters from the fence.",
+    ])
+    v.segments = engine.parse_transcript(transcript)
+
+
+@app.get("/api/visits")
+async def list_visits(limit: int = 100):
+    limit = max(1, min(limit, 200))
+    if STORE.enabled:
+        rows = STORE.list_summaries(limit=limit)
+        seen = {r["id"] for r in rows}
+    else:
+        rows, seen = [], set()
+    for v in VISITS.values():
+        if v.id not in seen:
+            s = store._visit_summary(v)
+            rows.append({
+                "id": v.id, "title": v.title, "created": v.created, "updated": v.updated,
+                "language": v.language, "version": v.version, **s,
+            })
+    rows.sort(key=lambda r: r.get("updated") or r.get("created") or 0, reverse=True)
+    return {"visits": rows[:limit]}
+
+
 @app.post("/api/visits")
 async def create_visit(photos: list[UploadFile] = File(default=[]), transcript: str = Form(default=""),
-                       transcript_file: UploadFile | None = File(default=None)):
-    v = _new_visit()
+                       transcript_file: UploadFile | None = File(default=None), title: str = Form(default="")):
+    v = _new_visit(title=title)
     for f in photos:
         data = await f.read()
         if data:
@@ -291,6 +367,7 @@ async def create_visit(photos: list[UploadFile] = File(default=[]), transcript: 
     v.log(f"Visit created: {len(v.photos)} photos, {len(v.segments)} transcript segments")
     if v.photos or v.segments:
         v.progress = {"stage": "photos", "done": 0, "total": len(v.photos) + 1}
+        STORE.save(v)
         asyncio.create_task(engine.run_batch(v))
     return _state(v)
 
@@ -303,7 +380,7 @@ async def empty_visit():
 @app.post("/api/visits/sample")
 async def sample_visit():
     """Load data/sample_visit/ (your own photos + transcript), else Reonic's challenge data:
-    transcript-1 and the first photos (they aren't from the same visit, so expect conflicts)."""
+    transcript-1 and the first photos, else a built-in demo visit so Load sample works out of the box."""
     v = _new_visit()
     reonic = ROOT / "data" / "reonic-challenge" / "data_reonic_big_hack"
     if SAMPLE_VISIT.exists():
@@ -315,8 +392,10 @@ async def sample_visit():
         if (reonic / "images").is_dir():
             files += sorted((reonic / "images").iterdir())[:10]
     else:
-        files = []
-    if files:
+        files = None
+    if files is None:
+        _builtin_demo_visit(v)
+    elif files:
         for p in files:
             if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
                 engine.add_photo(v, p.name, p.read_bytes())
@@ -325,6 +404,7 @@ async def sample_visit():
     v.log(f"Sample visit: {len(v.photos)} photos, {len(v.segments)} segments")
     if v.photos or v.segments:
         v.progress = {"stage": "photos", "done": 0, "total": len(v.photos) + 1}
+        STORE.save(v)
         asyncio.create_task(engine.run_batch(v))
     return _state(v)
 
@@ -337,6 +417,30 @@ async def get_visit(visit_id: str, since: int = -1):
     return _state(v)
 
 
+class VisitPatch(BaseModel):
+    title: str = ""
+
+
+@app.patch("/api/visits/{visit_id}")
+async def patch_visit(visit_id: str, body: VisitPatch):
+    v = _visit(visit_id)
+    v.title = (body.title or "").strip()[:120]
+    v.version += 1
+    v.updated = time.time()
+    STORE.save(v)
+    return _state(v)
+
+
+@app.delete("/api/visits/{visit_id}")
+async def delete_visit(visit_id: str):
+    if any(live.visit.id == visit_id for live in LIVE.values()):
+        raise fastapi.HTTPException(409, "Cannot delete a visit while a live call is active")
+    existed = (VISITS.pop(visit_id, None) is not None) | STORE.delete(visit_id)
+    if not existed:
+        raise fastapi.HTTPException(404, "Unknown visit")
+    return {"deleted": visit_id}
+
+
 @app.get("/api/visits/{visit_id}/photos/{name}")
 async def get_photo(visit_id: str, name: str):
     v = _visit(visit_id)
@@ -347,17 +451,28 @@ async def get_photo(visit_id: str, name: str):
 
 
 @app.post("/api/visits/{visit_id}/photos")
-async def add_photos(visit_id: str, photos: list[UploadFile] = File(...)):
+async def add_photos(visit_id: str, photos: list[UploadFile] = File(...), slot_id: str | None = Form(default=None)):
     v = _visit(visit_id)
+    focus = None
+    if slot_id:
+        focus = _item(v, slot_id)
+        if focus is None or focus.type != "image":
+            raise fastapi.HTTPException(400, f"Unknown photo slot: {slot_id}")
     names, rejected = [], []
     for f in photos:
         try:
-            names.append(engine.add_photo(v, f.filename or "photo.jpg", await f.read()))
+            n = engine.add_photo(v, f.filename or "photo.jpg", await f.read())
+            if focus is not None:
+                v.photo_slots[n] = focus.id
+            names.append(n)
         except Exception as exc:  # not an image, too big, too many pixels, visit full
             rejected.append(f.filename)
             v.log(f"{f.filename}: rejected ({exc})", "error")
     if not names:
         raise fastapi.HTTPException(400, f"No photo added: {', '.join(map(str, rejected))}")
+
+    if focus is not None:
+        engine.fuse(v)  # place photo into the targeted slot immediately while Gemini analyzes it
 
     own_progress = v.progress.get("stage") != "photos"
     if own_progress:
@@ -366,7 +481,7 @@ async def add_photos(visit_id: str, photos: list[UploadFile] = File(...)):
     async def run():
         async def one(n: str):
             try:
-                await engine.analyze_photo(v, n)
+                await engine.analyze_photo(v, n, focus=focus)
             except Exception as exc:
                 v.log(f"{n}: analysis failed ({exc})", "error")
             if own_progress:
@@ -378,7 +493,33 @@ async def add_photos(visit_id: str, photos: list[UploadFile] = File(...)):
         engine.fuse(v)
         v.log(f"Added {len(names)} photo(s), checklist updated")
     asyncio.create_task(run())
-    return {"added": names, "rejected": rejected}
+    return {"added": names, "rejected": rejected, "slot_id": focus.id if focus else None}
+
+
+class PhotoSlotIn(BaseModel):
+    item_id: str | None = None
+
+
+@app.post("/api/visits/{visit_id}/photos/{name}/slot")
+async def reassign_photo_slot(visit_id: str, name: str, body: PhotoSlotIn):
+    v = _visit(visit_id)
+    try:
+        engine.set_photo_slot(v, name, body.item_id)
+    except KeyError:
+        raise fastapi.HTTPException(404, "Unknown photo")
+    except ValueError as exc:
+        raise fastapi.HTTPException(400, str(exc))
+    return _state(v)
+
+
+@app.delete("/api/visits/{visit_id}/photos/{name}")
+async def remove_photo(visit_id: str, name: str):
+    v = _visit(visit_id)
+    try:
+        engine.delete_photo(v, name)
+    except KeyError:
+        raise fastapi.HTTPException(404, "Unknown photo")
+    return _state(v)
 
 
 class Correction(BaseModel):
@@ -1064,7 +1205,8 @@ async def ws_call(websocket: fastapi.WebSocket):
     tap = TranscriptTap(websocket, holder)
 
     def on_start(msg: dict) -> gradbot.SessionConfig:
-        v = VISITS.get(str(msg.get("visit_id"))) or _new_visit()
+        vid = str(msg.get("visit_id") or "")
+        v = (_get_visit(vid) if vid else None) or _new_visit()
         lang = _norm_lang(msg.get("language"))
         sid = str(msg.get("sid") or "")
         sid = sid if len(sid) >= 16 else secrets.token_urlsafe(16)  # frames are posted to /api/frames/{sid}
