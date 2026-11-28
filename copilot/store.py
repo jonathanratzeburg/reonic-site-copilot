@@ -80,9 +80,10 @@ class VisitStore:
         if raw != ":memory:":
             p = pathlib.Path(raw)
             p.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(raw, check_same_thread=False)
+        self._conn = sqlite3.connect(raw, timeout=30.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
+            self._conn.execute("PRAGMA busy_timeout = 30000")
             self._conn.execute("PRAGMA foreign_keys = ON")
             if raw != ":memory:":
                 self._conn.execute("PRAGMA journal_mode = WAL")

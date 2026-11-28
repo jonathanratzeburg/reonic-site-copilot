@@ -1143,3 +1143,63 @@ def test_builtin_sample_visit_fallback_when_no_external_data(client, tmp_path, m
     assert body["title"] == "Sample visit · Musterstr. 14"
     assert len(body["photos"]) == 1 and len(body["segments"]) >= 6
     _wait_batch_done(client, body["id"])
+
+
+def test_live_frame_focus_ignores_non_image_items_and_keeps_coach_prompt(client):
+    """When live.focus is a radio/checkbox/freetext item, _analyze_frame must still use
+    FRAME_SYSTEM ('any open checklist photo slot') instead of asking the installer to photograph a radio question."""
+    v = main._new_visit()
+    lv = main.Live(sid="non-image-focus-sid", visit=v, focus="roof_type", lang="en")
+    seen_systems = []
+
+    async def capture_sys(model, system, parts):
+        seen_systems.append(system)
+        return json.dumps({
+            "caption": "Blurry wall",
+            "coach": "Point the camera at the roof or meter cabinet.",
+            "quality": {"usable": False, "issues": ["wrong subject"]},
+            "slots": [],
+            "observations": [],
+            "risks": [],
+        })
+
+    gemini.set_backend(capture_sys)
+    asyncio.run(main._analyze_frame(lv, _jpeg(), fast=False))
+    assert len(seen_systems) == 1
+    assert "any open checklist photo slot" in seen_systems[0]
+    assert "Roof shape" not in seen_systems[0]
+    assert 'Also return "coach"' in seen_systems[0]
+
+    # When focused on an actual image item, it targets that specific photo slot
+    lv.focus = "photo_meter_cabinet_open"
+    asyncio.run(main._analyze_frame(lv, _jpeg(), fast=False))
+    assert len(seen_systems) == 2
+    assert '"Photo: meter cabinet (open)"' in seen_systems[1]
+
+
+def test_sqlite_store_concurrent_startup_does_not_lock(tmp_path):
+    """Opening the same SQLite DB concurrently across threads must configure busy_timeout cleanly."""
+    from concurrent.futures import ThreadPoolExecutor
+    from copilot import store
+
+    db_path = tmp_path / "concurrent.db"
+
+    def open_and_save(idx: int):
+        s = store.VisitStore(db_path)
+        try:
+            v = engine.Visit(schema=schema.load(), title=f"Concurrent {idx}")
+            engine.fuse(v)
+            s.save(v)
+            return v.id
+        finally:
+            s.close()
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        ids = list(pool.map(open_and_save, range(6)))
+
+    check = store.VisitStore(db_path)
+    try:
+        listed = {r["id"] for r in check.list_summaries(limit=20)}
+        assert set(ids) <= listed
+    finally:
+        check.close()

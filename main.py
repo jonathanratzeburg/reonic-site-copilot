@@ -753,7 +753,7 @@ async def _analyze_frame(live: Live, frame: bytes, fast: bool) -> tuple[dict, st
     focus = _item(v, live.focus)
     lang_label = LANGUAGES[_norm_lang(live.lang)]["label"]
     try:
-        a = await engine.analyze_photo(v, name, focus=focus, fast=fast, language=lang_label)
+        a = await engine.analyze_photo(v, name, focus=focus, fast=fast, language=lang_label, live_frame=True)
     except Exception:
         v.photos.pop(name, None)
         raise
