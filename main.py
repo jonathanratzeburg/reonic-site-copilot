@@ -244,7 +244,10 @@ async def _schema_for_lang(lang_code: str) -> dict:
                         it["hint"] = mapping.get(it["hint"], it["hint"])
                     if it.get("options"):
                         it["option_labels"] = {opt: mapping.get(opt, opt) for opt in it["options"]}
-        _TRANSLATED_SCHEMAS[lang_code] = translated
+        # Only cache once every unique string actually translated (a transient Gemini error shouldn't stick)
+        unique_strings = [t for t in dict.fromkeys(t for t in strings if t and str(t).strip())]
+        if all((lang_code, t) in _TRANSLATION_CACHE for t in unique_strings):
+            _TRANSLATED_SCHEMAS[lang_code] = translated
         return translated
 
 
@@ -305,7 +308,11 @@ async def sample_visit():
     if SAMPLE_VISIT.exists():
         files = sorted(SAMPLE_VISIT.iterdir())
     elif reonic.exists():
-        files = [reonic / "transcript-1.json"] + sorted((reonic / "images").iterdir())[:10]
+        files = []
+        if (reonic / "transcript-1.json").is_file():
+            files.append(reonic / "transcript-1.json")
+        if (reonic / "images").is_dir():
+            files += sorted((reonic / "images").iterdir())[:10]
     else:
         files = []
     if files:
@@ -351,7 +358,13 @@ async def add_photos(visit_id: str, photos: list[UploadFile] = File(...)):
         raise fastapi.HTTPException(400, f"No photo added: {', '.join(map(str, rejected))}")
 
     async def run():
-        await asyncio.gather(*(engine.analyze_photo(v, n) for n in names))
+        async def one(n: str):
+            try:
+                await engine.analyze_photo(v, n)
+            except Exception as exc:
+                v.log(f"{n}: analysis failed ({exc})", "error")
+
+        await asyncio.gather(*(one(n) for n in names))
         engine.fuse(v)
         v.log(f"Added {len(names)} photo(s), checklist updated")
     asyncio.create_task(run())
@@ -408,8 +421,12 @@ async def push_to_reonic(visit_id: str):
     n = sum(1 for r in v.result["items"].values() if r["status"] in ("filled", "not possible"))
     if not REONIC_WEBHOOK_URL:
         return {"sent": False, "answers": n, "target": None, "payload": payload}
-    async with httpx.AsyncClient(timeout=20) as client:
-        r = await client.post(REONIC_WEBHOOK_URL, json=payload)
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.post(REONIC_WEBHOOK_URL, json=payload)
+    except httpx.HTTPError as exc:
+        v.log(f"Sending to Reonic failed ({exc})", "error")
+        return {"sent": False, "status": "connection error", "answers": n, "target": REONIC_WEBHOOK_URL}
     v.log(f"Sent {n} answers to Reonic ({r.status_code})", "done" if r.is_success else "error")
     return {"sent": r.is_success, "status": r.status_code, "answers": n, "target": REONIC_WEBHOOK_URL}
 
@@ -483,9 +500,12 @@ async def post_frame(sid: str, body: FrameIn):
     if len(raw) * 3 // 4 > gemini.MAX_IMAGE_BYTES:
         raise fastapi.HTTPException(413, "Frame too large")
     try:
-        live.frame = base64.b64decode(raw, validate=True)
+        decoded = base64.b64decode(raw, validate=True)
     except ValueError:
         raise fastapi.HTTPException(400, "Frame is not base64 image data")
+    if not decoded:
+        raise fastapi.HTTPException(400, "Frame is not base64 image data")
+    live.frame = decoded
     live.frame_ts = time.monotonic()
     live.frame_event.set()
     if body.watch and live.watching and not live.watch_busy:
@@ -782,25 +802,29 @@ async def _on_tool(live: Live, handle, input_handle=None) -> None:
             if not it:
                 await handle.send_json({"error": "unknown item_id", "next": engine.next_item(v)})
                 return
+            if it.type not in engine.ANSWERABLE:
+                ask = ("This is a photo item: ask the installer to point the camera and call check_camera."
+                       if it.type == "image" else "This item must be completed by a human.")
+                await handle.send_json({"recorded": False, "reason": f"cannot record a spoken answer for a {it.type} item",
+                                        "ask": ask})
+                return
             raw = args.get("value")
             value = [s.strip() for s in str(raw).split(",")] if it.type == "checkbox" else raw
-            skip = v.skips.pop(it.id, None)  # a real answer replaces "not possible"
-            v.live_answers.append({"item_id": it.id, "value": value, "quote": args.get("quote", ""),
-                                   "translation": args.get("translation", ""), "confidence": 0.8})
-            res = engine.fuse(v)["items"].get(it.id, {})
-            if not any(e.get("type") == "transcript" and e.get("quote") == args.get("quote")
-                       for e in res.get("evidence", [])):
-                v.live_answers.pop()
-                if skip:
-                    v.skips[it.id] = skip
-                engine.fuse(v)
+            coerced = engine.coerce_value(it, value)
+            hit = engine.ground_quote(args.get("quote", ""), v.segments)
+            if coerced is None or hit is None:
                 await handle.send_json({"recorded": False,
                                         "reason": "quote not found in what was said, or value not an allowed option",
                                         "options": it.options,
                                         "ask": "Ask a short follow-up that offers the options."})
                 return
-            v.log(f'Voice answer: "{it.label}" → {engine._fmt(res.get("value"))} ({res.get("status")})')
-            out = {"recorded": True, "status": res.get("status"), "value": res.get("value"),
+            seg, grounded_quote = hit
+            v.skips.pop(it.id, None)  # a real answer replaces "not possible"
+            v.live_answers.append({"item_id": it.id, "value": coerced, "segment": seg, "quote": grounded_quote,
+                                   "translation": args.get("translation", ""), "confidence": 0.8})
+            res = engine.fuse(v)["items"].get(it.id, {})
+            v.log(f'Voice answer: "{it.label}" → {engine._fmt(res.get("value", coerced))} ({res.get("status", "hidden")})')
+            out = {"recorded": True, "status": res.get("status"), "value": res.get("value", coerced),
                    "note": res.get("note", "")}
             if res.get("status") == "conflict":
                 out["ask"] = "Tell them the photo disagrees and ask which is right."
@@ -884,7 +908,7 @@ def _normalize_response_chunk(chunk: dict) -> bool:
                 if "index" not in tc:
                     tc["index"] = i
                     changed = True
-                sig = (tc.get("extra_content") or {}).get("google", {}).get("thought_signature")
+                sig = ((tc.get("extra_content") or {}).get("google") or {}).get("thought_signature")
                 _remember_sig(tc.get("id"), sig)
     return changed
 

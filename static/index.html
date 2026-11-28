@@ -608,13 +608,19 @@ async function ensureDynamicTranslations(s) {
   finally { translatingBatch = false; }
 }
 
-async function setLanguage(lang) {
+async function readError(r) {
+  const txt = await r.text().catch(() => "");
+  try { const j = JSON.parse(txt); return j.detail || j.error || txt || `HTTP ${r.status}`; }
+  catch { return txt || `HTTP ${r.status}`; }
+}
+
+async function setLanguage(lang, { fromServer = false } = {}) {
   if (!I18N[lang]) lang = "en";
   const changed = lang !== currentLang;
   currentLang = lang;
   localStorage.setItem("lang", lang);
   applyI18n();
-  if (changed && callLive) {
+  if (changed && callLive && !fromServer) {
     langSwitching = true;
     endCall();
     setTimeout(() => startCall(), 250);
@@ -976,7 +982,12 @@ $("btnNew").onclick = () => openModal("newModal");
 $("btnCancel").onclick = () => closeModal("newModal");
 $("btnCloseModal").onclick = () => closeModal("newModal");
 $("btnExport").onclick = () => { closeMenu(); if (visitId) location.href = `api/visits/${encodeURIComponent(visitId)}/export`; };
-$("btnSample").onclick = async () => { closeMenu(); adopt(await fetch("api/visits/sample", { method: "POST" }).then((r) => r.json())); };
+$("btnSample").onclick = async () => {
+  closeMenu();
+  const r = await fetch("api/visits/sample", { method: "POST" });
+  if (r.ok) adopt(await r.json());
+  else showCoach({ coach: await readError(r), quality: { usable: false } });
+};
 $("btnAddPhotos").onclick = () => pickPhotos();
 
 document.addEventListener("click", async (ev) => {
@@ -991,7 +1002,7 @@ document.addEventListener("click", async (ev) => {
   if (el.dataset.zoom !== undefined) { $("lightImg").src = el.src; openModal("lightbox"); return; }
   if (el.dataset.code) {
     ev.stopPropagation();
-    navigator.clipboard?.writeText(el.dataset.code);
+    navigator.clipboard?.writeText(el.dataset.code)?.catch(() => {});
     el.textContent = t("copied");
     setTimeout(() => visit && render(visit), 900);
     return;
@@ -1008,6 +1019,11 @@ document.addEventListener("click", async (ev) => {
   const jumpEl = el.closest("[data-jump]");
   if (jumpEl?.dataset.jump) {
     $("flagsDrawer").classList.remove("open");
+    if (window.innerWidth < 860 && !$("rail").classList.contains("mobile-open")) {
+      $("rail").classList.add("mobile-open");
+      document.body.classList.add("mobile-rail-open");
+      $("mobileExpandLabel").textContent = t("hide");
+    }
     expandedItem = jumpEl.dataset.jump;
     render(visit);
     scrollToItem(jumpEl.dataset.jump);
@@ -1049,7 +1065,8 @@ document.addEventListener("click", async (ev) => {
     const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/items/${encodeURIComponent(id)}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value }),
     });
-    if (r.ok) render(await r.json()); else alert((await r.json()).detail);
+    if (r.ok) render(await r.json());
+    else { alert(await readError(r)); if (visit) render(visit); }
     return;
   }
   if (el.closest("[data-upload]")) { ev.stopPropagation(); pickPhotos(); return; }
@@ -1100,7 +1117,9 @@ $("drop").ondrop = (e) => {
 };
 $("btnEmpty").onclick = async () => {
   closeModal("newModal");
-  adopt(await fetch("api/visits/empty", { method: "POST" }).then((r) => r.json()));
+  const r = await fetch("api/visits/empty", { method: "POST" });
+  if (r.ok) adopt(await r.json());
+  else showCoach({ coach: await readError(r), quality: { usable: false } });
 };
 $("btnAnalyze").onclick = async () => {
   const fd = new FormData();
@@ -1109,8 +1128,13 @@ $("btnAnalyze").onclick = async () => {
   const tf = $("transcriptFile").files[0]; if (tf) fd.append("transcript_file", tf);
   $("btnAnalyze").disabled = true;
   try {
-    adopt(await fetch("api/visits", { method: "POST", body: fd }).then((r) => r.json()));
-    closeModal("newModal");
+    const r = await fetch("api/visits", { method: "POST", body: fd });
+    if (r.ok) {
+      adopt(await r.json());
+      closeModal("newModal");
+    } else {
+      alert(await readError(r));
+    }
   } finally { $("btnAnalyze").disabled = false; }
 };
 
@@ -1243,14 +1267,22 @@ async function sendFrame(watch) {
   } catch {}
 }
 $("btnSnap").onclick = async () => {
+  if (!visitId) return;
   const image = grabFrame(1600); if (!image) return;
   flashShutter();
   setReticle("scanning");
   showCoach({ coach: t("checkingShot"), quality: { usable: true } });
   const blob = await (await fetch(image)).blob();
   const fd = new FormData(); fd.append("photos", blob, `snap_${Date.now()}.jpg`);
-  await fetch(`api/visits/${encodeURIComponent(visitId)}/photos`, { method: "POST", body: fd });
-  setTimeout(() => { setReticle("captured"); pollVisit(); }, 900);
+  const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/photos`, { method: "POST", body: fd }).catch(() => null);
+  if (!r || !r.ok) {
+    showCoach({ coach: r ? await readError(r) : t("sendFailed"), quality: { usable: false } });
+    return;
+  }
+  showCoach({ coach: t("photoSaved"), quality: { usable: true } });
+  $("coach").classList.add("good");
+  setReticle("captured");
+  setTimeout(() => pollVisit(), 900);
 };
 setInterval(() => { if (callLive && camOn && $("watch").checked) sendFrame(true); }, 3500);
 $("watch").onchange = () => { if (callLive) ws?.send(JSON.stringify({ type: "config", watch: $("watch").checked })); };
@@ -1307,12 +1339,14 @@ async function startCall() {
       onEncodedAudio: (opus) => { if (isRecording && ws?.readyState === WebSocket.OPEN) ws.send(opus); },
       onText: (m) => showLine(m),
       onEvent: (_t, m) => onCustom(m),
+      onError: (err) => { console.error(err); showCoach({ coach: err?.message || t("sendFailed"), quality: { usable: false } }); },
     });
     await player.start();
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    ws = new WebSocket(`${proto}//${location.host}${location.pathname.replace(/\/$/, "")}/ws/call`);
-    ws.onopen = () => {
-      ws.send(JSON.stringify({ type: "start", sid: SID, visit_id: visitId, watch: $("watch").checked, language: currentLang }));
+    const sock = new WebSocket(`${proto}//${location.host}${location.pathname.replace(/\/$/, "")}/ws/call`);
+    ws = sock;
+    sock.onopen = () => {
+      sock.send(JSON.stringify({ type: "start", sid: SID, visit_id: visitId, watch: $("watch").checked, language: currentLang }));
       isRecording = true; callLive = true;
       if (!langSwitching) { callAnswers = 0; callStartMs = Date.now(); }
       langSwitching = false;
@@ -1329,17 +1363,23 @@ async function startCall() {
       navigator.wakeLock?.request("screen").then((l) => (wakeLock = l)).catch(() => {});
       if (visit) render(visit);
     };
-    ws.onmessage = (e) => player.handleMessage(e.data);
-    ws.onclose = () => endCall();
+    sock.onmessage = (e) => player?.handleMessage(e.data);
+    sock.onclose = () => { if (ws === sock) endCall(); };
   } catch (e) { console.error(e); endCall(); }
   finally { $("btnCall").disabled = false; }
 }
 
 function endCall() {
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" }));
+  const sock = ws;
+  ws = null;
+  if (sock) {
+    sock.onclose = null;
+    sock.onmessage = null;
+    if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: "stop" }));
+    sock.close();
+  }
   const wasLive = callLive;
   isRecording = false; callLive = false;
-  ws?.close(); ws = null;
   player?.stop(); player = null;
   clearInterval(timerIv); timerIv = null;
   clearTimeout(orbDecayT);
@@ -1364,8 +1404,7 @@ function endCall() {
 
 function onCustom(m) {
   if (m.type === "capture") {
-    setReticle("scanning");
-    sendFrame(false);
+    if (camOn) { setReticle("scanning"); sendFrame(false); }
   } else if (m.type === "focus") {
     const changed = currentItem !== m.item_id;
     currentItem = m.item_id;
@@ -1373,7 +1412,7 @@ function onCustom(m) {
     if (changed) setTimeout(() => scrollToItem(m.item_id), 60);
     pollVisit();
   } else if (m.type === "language" && m.language) {
-    setLanguage(m.language);
+    setLanguage(m.language, { fromServer: true });
   } else if (m.type === "watch") {
     showCoach(m);
     pollVisit();
