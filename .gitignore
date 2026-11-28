@@ -7,3 +7,4 @@ data/sample_visit/
 data/reonic-challenge/
 cases/*/photos/
 .gstack/
+.claude/

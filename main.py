@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import pathlib
+import secrets
 import time
 
 import dotenv
@@ -49,7 +50,7 @@ LLM_EXTRA_CONFIG = os.getenv("LLM_EXTRA_CONFIG", "")
 
 import gradbot  # noqa: E402  (env mapping above must run first)
 
-from copilot import engine, gemini  # noqa: E402
+from copilot import engine, gemini, guard  # noqa: E402
 from copilot import schema as schema_mod  # noqa: E402
 
 gradbot.init_logging()
@@ -65,7 +66,9 @@ CALL_LANGUAGES = {
 ROOT = pathlib.Path(__file__).parent
 SAMPLE_VISIT = ROOT / "data" / "sample_visit"
 app = fastapi.FastAPI(title="Site Visit Copilot")
+app.add_middleware(guard.Guard)  # size limits, rate limits, optional COPILOT_PASSWORD (see SECURITY.md)
 VISITS: dict[str, engine.Visit] = {}
+MAX_VISITS = int(os.getenv("MAX_VISITS", "200"))  # visits live in memory: keep the most recent ones
 SCHEMA = schema_mod.load()
 
 
@@ -88,6 +91,9 @@ def _visit(visit_id: str) -> engine.Visit:
 def _new_visit() -> engine.Visit:
     v = engine.Visit(schema=SCHEMA)
     v.blocks_off = engine.default_blocks_off(SCHEMA)  # the project decides which blocks apply
+    in_call = {live.visit.id for live in LIVE.values()}
+    for old in [k for k in VISITS if k not in in_call][: max(0, len(VISITS) - MAX_VISITS + 1)]:
+        VISITS.pop(old, None)  # oldest first; never a visit that is on a live call
     VISITS[v.id] = v
     engine.fuse(v)
     return v
@@ -192,14 +198,22 @@ async def get_photo(visit_id: str, name: str):
 @app.post("/api/visits/{visit_id}/photos")
 async def add_photos(visit_id: str, photos: list[UploadFile] = File(...)):
     v = _visit(visit_id)
-    names = [engine.add_photo(v, f.filename or "photo.jpg", await f.read()) for f in photos]
+    names, rejected = [], []
+    for f in photos:
+        try:
+            names.append(engine.add_photo(v, f.filename or "photo.jpg", await f.read()))
+        except Exception as exc:  # not an image, too big, too many pixels, visit full
+            rejected.append(f.filename)
+            v.log(f"{f.filename}: rejected ({exc})", "error")
+    if not names:
+        raise fastapi.HTTPException(400, f"No photo added: {', '.join(map(str, rejected))}")
 
     async def run():
         await asyncio.gather(*(engine.analyze_photo(v, n) for n in names))
         engine.fuse(v)
         v.log(f"Added {len(names)} photo(s), checklist updated")
     asyncio.create_task(run())
-    return {"added": names}
+    return {"added": names, "rejected": rejected}
 
 
 class Correction(BaseModel):
@@ -324,7 +338,12 @@ async def post_frame(sid: str, body: FrameIn):
     if live is None:
         raise fastapi.HTTPException(404, "No live call")
     raw = body.image.split(",", 1)[-1]
-    live.frame = base64.b64decode(raw)
+    if len(raw) * 3 // 4 > gemini.MAX_IMAGE_BYTES:
+        raise fastapi.HTTPException(413, "Frame too large")
+    try:
+        live.frame = base64.b64decode(raw, validate=True)
+    except ValueError:
+        raise fastapi.HTTPException(400, "Frame is not base64 image data")
     live.frame_ts = time.monotonic()
     live.frame_event.set()
     if body.watch and live.watching and not live.watch_busy:
@@ -666,7 +685,9 @@ async def ws_call(websocket: fastapi.WebSocket):
         v = VISITS.get(str(msg.get("visit_id"))) or _new_visit()
         language = str(msg.get("language") or "en")
         language = language if language in CALL_LANGUAGES else "en"
-        live = Live(sid=str(msg.get("sid") or os.urandom(6).hex()), visit=v, websocket=tap,
+        sid = str(msg.get("sid") or "")
+        sid = sid if len(sid) >= 16 else secrets.token_urlsafe(16)  # frames are posted to /api/frames/{sid}
+        live = Live(sid=sid, visit=v, websocket=tap,
                     watching=bool(msg.get("watch")), language=language)
         v.language = language
         LIVE[live.sid] = live

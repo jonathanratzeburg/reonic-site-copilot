@@ -269,9 +269,12 @@
 <script src="static/js/synced-audio-player.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
-const SID = crypto.randomUUID?.() || Math.random().toString(36).slice(2);
+const SID = crypto.randomUUID?.() || [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 let schema = null, visit = null, visitId = null, version = -1, editing = null, lastFlash = {};
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// Everything that goes into innerHTML passes through esc() (text/attributes) or num() (counts).
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (x) => Number(x) || 0;
+const sel = (id) => `.item[data-id="${CSS.escape(String(id))}"]`;  // checklist row by item id
 const fmt = (v) => Array.isArray(v) ? v.join(", ") : (v ?? "");
 
 // ── boot ────────────────────────────────────────────────────────────────
@@ -304,7 +307,7 @@ function renderProgress(p) {
   const pct = p && p.total ? Math.round((p.done / p.total) * 100) : (p?.stage === "done" ? 100 : 0);
   $("progressBar").style.width = (p?.stage === "photos" ? pct : 0) + "%";
 }
-function statusClass(s) { return s === "needs human" ? "s-needs" : s === "not possible" ? "s-np" : "s-" + s; }
+function statusClass(s) { return s === "needs human" ? "s-needs" : s === "not possible" ? "s-np" : "s-" + esc(s); }
 let currentItem = null;  // the item the agent is asking about right now
 
 function render(s) {
@@ -312,11 +315,11 @@ function render(s) {
   visit = s; version = s.version;
   renderProgress(s.progress);
   const c = s.counts || {};
-  $("counts").innerHTML = `<span><b>${c.filled || 0}</b> filled</span><span><b>${c.missing || 0}</b> missing</span>` +
-    `<span><b style="color:var(--red)">${c.conflict || 0}</b> conflicts</span><span><b style="color:var(--amber)">${c["needs human"] || 0}</b> need you</span>` +
-    (c["not possible"] ? `<span><b style="color:var(--blue)">${c["not possible"]}</b> not possible</span>` : "");
+  $("counts").innerHTML = `<span><b>${num(c.filled)}</b> filled</span><span><b>${num(c.missing)}</b> missing</span>` +
+    `<span><b style="color:var(--red)">${num(c.conflict)}</b> conflicts</span><span><b style="color:var(--amber)">${num(c["needs human"])}</b> need you</span>` +
+    (c["not possible"] ? `<span><b style="color:var(--blue)">${num(c["not possible"])}</b> not possible</span>` : "");
   $("flags").innerHTML = (s.result.flags || []).map((f) =>
-    `<div class="flag ${f.level}" data-item="${esc(f.item_id || "")}">${esc(f.text)}<small>${esc(f.source || "")}</small></div>`).join("");
+    `<div class="flag ${esc(f.level)}" data-item="${esc(f.item_id || "")}">${esc(f.text)}<small>${esc(f.source || "")}</small></div>`).join("");
   const items = s.result.items || {};
   renderScope(s);
   let html = "";
@@ -342,39 +345,39 @@ function render(s) {
   const asked = Object.keys(items).filter((id) => findItem(id)?.type !== "signature");  // same count as "Question n of N"
   const answered = asked.filter((id) => ["filled", "not possible"].includes(items[id].status)).length;
   $("cvChecklist").textContent = `Checklist ${answered}/${asked.length}`;
-  if (editing) document.querySelector(`.item[data-id="${editing}"]`)?.classList.add("editing");
-  if (currentItem && callLive) document.querySelector(`.item[data-id="${currentItem}"]`)?.classList.add("current");
+  if (editing) document.querySelector(sel(editing))?.classList.add("editing");
+  if (currentItem && callLive) document.querySelector(sel(currentItem))?.classList.add("current");
   $("gallery").innerHTML = s.photos.map((p) => {
     const bad = p.quality && p.quality.usable === false;
-    return `<figure><img src="api/visits/${visitId}/photos/${encodeURIComponent(p.name)}" data-zoom />` +
+    return `<figure><img src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(p.name)}" data-zoom />` +
       `<figcaption>${esc(p.name)}${p.source === "live" ? " · live" : ""}<br>${esc(p.caption || "analyzing…")}` +
       `${bad ? `<br><span class="bad">${esc((p.quality.issues || []).join(", "))}</span>` : ""}</figcaption></figure>`;
   }).join("") || `<div class="conf">No photos yet.</div>`;
   const cited = new Set(Object.values(items).flatMap((r) => r.evidence.filter((e) => e.type === "transcript").map((e) => e.segment)));
   $("segments").innerHTML = s.segments.map((g) =>
-    `<div id="seg-${g.idx}" class="${cited.has(g.idx) ? "cited" : ""} ${g.source === "live" ? "live" : ""}"><span class="n">#${g.idx}</span>` +
+    `<div id="seg-${esc(g.idx)}" class="${cited.has(g.idx) ? "cited" : ""} ${g.source === "live" ? "live" : ""}"><span class="n">#${esc(g.idx)}</span>` +
     `${g.speaker ? `<span class="sp">${esc(g.speaker)}:</span>` : ""}${esc(g.text)}</div>`).join("") || `<div class="conf">No conversation yet.</div>`;
-  $("feed").innerHTML = s.events.slice().reverse().map((e) => `<div class="${e.kind}">${esc(e.text)}</div>`).join("");
+  $("feed").innerHTML = s.events.slice().reverse().map((e) => `<div class="${esc(e.kind)}">${esc(e.text)}</div>`).join("");
 }
 
 function itemHtml(it, r) {
   const empty = r.value == null || (Array.isArray(r.value) && !r.value.length) || r.value === "";
   let ev = "";
   for (const e of r.evidence || []) {
-    if (e.type === "photo") ev += `<img title="${esc(e.detail || e.file)}" src="api/visits/${visitId}/photos/${encodeURIComponent(e.file)}" data-zoom />`;
-    else if (e.type === "transcript") ev += `<span class="quote" data-seg="${e.segment}">#${e.segment} “${esc(e.quote)}”` +
+    if (e.type === "photo") ev += `<img title="${esc(e.detail || e.file)}" src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(e.file)}" data-zoom />`;
+    else if (e.type === "transcript") ev += `<span class="quote" data-seg="${esc(e.segment)}">#${esc(e.segment)} “${esc(e.quote)}”` +
       `${e.translation ? `<span class="tr">→ ${esc(e.translation)}</span>` : ""}</span>`;
     else if (e.type === "human") ev += `<span class="human">✓ confirmed by you</span>`;
   }
   const np = r.status === "not possible";
   const val = np ? esc((r.note || "").replace(/^Not possible on site: /, "")) || "Not possible on site"
     : it.type === "image" ? (empty ? "No photo yet" : `${r.value.length} photo(s)`) : (empty ? "Not answered" : esc(fmt(r.value)));
-  return `<div class="item" data-id="${it.id}">
+  return `<div class="item" data-id="${esc(it.id)}">
     <div class="label">${esc(it.label)}${codeTag(it)}</div>
     <span class="status ${statusClass(r.status)}">${esc(r.status)}</span>
     <div class="value ${empty ? "empty" : ""}">${val} ${r.confidence ? `<span class="conf">· ${Math.round(r.confidence * 100)}%</span>` : ""}
-      ${it.type !== "image" && it.type !== "signature" ? `<button class="linkbtn" data-edit="${it.id}">edit</button>` : ""}
-      ${it.type === "image" ? `<button class="linkbtn" data-upload="${it.id}">add photo</button>` : ""}</div>
+      ${it.type !== "image" && it.type !== "signature" ? `<button class="linkbtn" data-edit="${esc(it.id)}">edit</button>` : ""}
+      ${it.type === "image" ? `<button class="linkbtn" data-upload="${esc(it.id)}">add photo</button>` : ""}</div>
     ${r.note && !np ? `<div class="note">${esc(r.note)}</div>` : ""}
     ${ev ? `<div class="ev">${ev}</div>` : ""}
     <div class="edit">${editorHtml(it, r)}</div>
@@ -403,10 +406,10 @@ function editorHtml(it, r) {
     `<label><input type="checkbox" data-opt value="${esc(o)}" ${(r.value || []).includes(o) ? "checked" : ""}/> ${esc(o)}</label>`).join("") + saveBtns(it);
   return `<input type="text" data-input value="${esc(fmt(r.value))}" style="flex:1" />` + saveBtns(it);
 }
-const saveBtns = (it) => `<button class="primary" data-save="${it.id}">Save</button><button data-reset="${it.id}">Reset to AI</button>`;
+const saveBtns = (it) => `<button class="primary" data-save="${esc(it.id)}">Save</button><button data-reset="${esc(it.id)}">Reset to AI</button>`;
 
 function flash(id) {
-  const el = document.querySelector(`.item[data-id="${id}"]`);
+  const el = document.querySelector(sel(id));
   if (el) { el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }
 }
 
@@ -425,7 +428,7 @@ document.addEventListener("click", async (ev) => {
   if (t.closest("#reportModal") && !t.closest(".card")) { $("reportModal").classList.remove("open"); return; }
   if (t.dataset.seg !== undefined) { switchTab("transcript"); $("seg-" + t.dataset.seg)?.scrollIntoView({ block: "center" }); return; }
   const flag = t.closest(".flag");
-  if (flag?.dataset.item) { document.querySelector(`.item[data-id="${flag.dataset.item}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); flash(flag.dataset.item); return; }
+  if (flag?.dataset.item) { document.querySelector(sel(flag.dataset.item))?.scrollIntoView({ block: "center", behavior: "smooth" }); flash(flag.dataset.item); return; }
   if (t.dataset.edit) { editing = editing === t.dataset.edit ? null : t.dataset.edit; render(visit); return; }
   if (t.dataset.save || t.dataset.reset) {
     const id = t.dataset.save || t.dataset.reset, row = t.closest(".item");
@@ -456,8 +459,8 @@ function openReport() {
   const asked = Object.keys(items).filter((id) => findItem(id)?.type !== "signature");
   const done = asked.filter((id) => ["filled", "not possible"].includes(items[id].status)).length;
   const ev = (r) => (r.evidence || []).map((e) => e.type === "photo"
-      ? `<img src="api/visits/${visitId}/photos/${encodeURIComponent(e.file)}" title="${esc(e.file)}">`
-      : e.type === "transcript" ? `<div class="q">#${e.segment} “${esc(e.quote)}”${e.translation ? ` <i>→ ${esc(e.translation)}</i>` : ""}</div>`
+      ? `<img src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(e.file)}" title="${esc(e.file)}">`
+      : e.type === "transcript" ? `<div class="q">#${esc(e.segment)} “${esc(e.quote)}”${e.translation ? ` <i>→ ${esc(e.translation)}</i>` : ""}</div>`
       : e.type === "human" ? `<div class="q">confirmed by user</div>` : "").join("");
   let rows = "";
   for (const b of schema.blocks) for (const seg of b.segments) {
@@ -476,11 +479,11 @@ function openReport() {
     <h2>Site visit report</h2>
     <div class="conf">${new Date().toLocaleString()} · ${done} of ${asked.length} questions done · checklist ${esc(schema.title || "")}</div>
     <h4>Summary</h4>
-    <div class="sum"><span><b>${c.filled || 0}</b>filled</span><span><b>${c["not possible"] || 0}</b>not possible</span>
-      <span><b>${c.missing || 0}</b>missing</span><span><b style="color:var(--red)">${c.conflict || 0}</b>conflicts</span>
-      <span><b style="color:var(--amber)">${c["needs human"] || 0}</b>need a human</span></div>
+    <div class="sum"><span><b>${num(c.filled)}</b>filled</span><span><b>${num(c["not possible"])}</b>not possible</span>
+      <span><b>${num(c.missing)}</b>missing</span><span><b style="color:var(--red)">${num(c.conflict)}</b>conflicts</span>
+      <span><b style="color:var(--amber)">${num(c["needs human"])}</b>need a human</span></div>
     <h4>For the planner</h4>
-    <div class="flags">${(s.result.flags || []).map((f) => `<div class="flag ${f.level}">${esc(f.text)}</div>`).join("") || `<div class="conf">No warnings.</div>`}</div>
+    <div class="flags">${(s.result.flags || []).map((f) => `<div class="flag ${esc(f.level)}">${esc(f.text)}</div>`).join("") || `<div class="conf">No warnings.</div>`}</div>
     <h4>Answers (code = Reonic checklist id)</h4>
     <table><tr><th>Question</th><th>Answer</th><th>Status</th><th>Evidence</th></tr>${rows}</table>
     <div id="pushResult"></div>
@@ -495,9 +498,9 @@ function openReport() {
     const r = await fetch(`api/visits/${visitId}/push`, { method: "POST" }).then((x) => x.json()).catch(() => null);
     $("rPush").disabled = false;
     if (!r) { $("pushResult").innerHTML = `<p class="conf" style="color:var(--red)">Sending failed.</p>`; return; }
-    $("pushResult").innerHTML = r.sent ? `<p style="color:var(--green)">Sent ${r.answers} answers to Reonic.</p>`
-      : r.target ? `<p style="color:var(--red)">Reonic answered ${r.status}.</p>`
-      : `<h4>Ready for Reonic: ${r.answers} answers</h4><p class="conf">Demo mode (no REONIC_WEBHOOK_URL set). This is the payload, keyed by Reonic's item and part ids:</p>` +
+    $("pushResult").innerHTML = r.sent ? `<p style="color:var(--green)">Sent ${num(r.answers)} answers to Reonic.</p>`
+      : r.target ? `<p style="color:var(--red)">Reonic answered ${esc(r.status)}.</p>`
+      : `<h4>Ready for Reonic: ${num(r.answers)} answers</h4><p class="conf">Demo mode (no REONIC_WEBHOOK_URL set). This is the payload, keyed by Reonic's item and part ids:</p>` +
         `<pre>${esc(JSON.stringify(r.payload, null, 2))}</pre>`;
     $("pushResult").scrollIntoView({ block: "start", behavior: "smooth" });
   };
@@ -544,7 +547,7 @@ async function startCamera() {
     await openCam(localStorage.getItem("cam") || undefined).catch(() => openCam());
     camOn = true; $("camHint").style.display = "none"; $("btnSnap").disabled = false; $("btnCam").textContent = "Camera on";
     const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
-    $("camSelect").innerHTML = cams.map((c, i) => `<option value="${c.deviceId}">${esc(c.label || "Camera " + (i + 1))}</option>`).join("");
+    $("camSelect").innerHTML = cams.map((c, i) => `<option value="${esc(c.deviceId)}">${esc(c.label || "Camera " + (i + 1))}</option>`).join("");
     $("camSelect").hidden = cams.length < 2;
   } catch (e) { console.error(e); $("camHint").textContent = "Camera blocked: allow camera access (needs localhost or HTTPS)."; }
 }
@@ -680,7 +683,7 @@ function onCustom(m) {
     $("focusVerb").textContent = m.kind === "image" ? "Show me" : "Now checking";
     $("focusLabel").textContent = m.label.replace(/^Photo: /, ""); $("focus").style.display = "block";
     document.querySelectorAll(".item.current").forEach((el) => el.classList.remove("current"));
-    const el = document.querySelector(`.item[data-id="${m.item_id}"]`);
+    const el = document.querySelector(sel(m.item_id));
     el?.classList.add("current"); el?.scrollIntoView({ block: "center", behavior: "smooth" });
   }
   else if (m.type === "watch") showCoach(m);
