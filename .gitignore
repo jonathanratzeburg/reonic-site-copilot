@@ -6,3 +6,4 @@ __pycache__/
 data/sample_visit/
 data/reonic-challenge/
 cases/*/photos/
+.gstack/

@@ -24,8 +24,8 @@ import time
 import dotenv
 import fastapi
 import httpx
-from fastapi import File, Form, UploadFile
-from fastapi.responses import JSONResponse, Response
+from fastapi import File, Form, Request, UploadFile
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 dotenv.load_dotenv()
@@ -40,11 +40,17 @@ SILENCE_REENGAGE_S = float(os.getenv("SILENCE_REENGAGE_S", "7"))
 
 # gradbot reads LLM_* from the environment: default the voice brain to Gemini's
 # OpenAI-compatible endpoint so one key powers vision AND conversation.
+# Note: gradbot appends "/chat/completions" directly, so LLM_BASE_URL must not end with "/".
 if GEMINI_API_KEY:
     os.environ.setdefault("LLM_API_KEY", GEMINI_API_KEY)
-    os.environ.setdefault("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/")
+    os.environ.setdefault("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
+if os.getenv("LLM_BASE_URL"):
+    os.environ["LLM_BASE_URL"] = os.environ["LLM_BASE_URL"].rstrip("/")
 os.environ.setdefault("LLM_MODEL", os.getenv("GEMINI_MODEL", "gemini-3.8-flash"))
 LLM_EXTRA_CONFIG = os.getenv("LLM_EXTRA_CONFIG", "")
+GEMINI_OPENAI_UPSTREAM = (
+    os.getenv("LLM_BASE_URL") or "https://generativelanguage.googleapis.com/v1beta/openai"
+).rstrip("/")
 
 import gradbot  # noqa: E402  (env mapping above must run first)
 
@@ -54,11 +60,53 @@ from copilot import schema as schema_mod  # noqa: E402
 gradbot.init_logging()
 GRADBOT_CFG = gradbot.config.from_env()
 
+LANGUAGES = {
+    "en": {
+        "code": "en", "label": "English", "native": "English",
+        "lang": gradbot.Lang.En,
+        "voice_id": os.getenv("GRADIUM_VOICE_ID_EN") or GRADIUM_VOICE_ID,
+        "voice_name": "Damon",
+    },
+    "es": {
+        "code": "es", "label": "Spanish", "native": "Español",
+        "lang": gradbot.Lang.Es,
+        "voice_id": os.getenv("GRADIUM_VOICE_ID_ES", "sVLgzKMqaptUdaY8"),
+        "voice_name": "Mateo",
+    },
+    "de": {
+        "code": "de", "label": "German", "native": "Deutsch",
+        "lang": gradbot.Lang.De,
+        "voice_id": os.getenv("GRADIUM_VOICE_ID_DE", "Kf5m22mROozoMWj3"),
+        "voice_name": "Mats",
+    },
+    "fr": {
+        "code": "fr", "label": "French", "native": "Français",
+        "lang": gradbot.Lang.Fr,
+        "voice_id": os.getenv("GRADIUM_VOICE_ID_FR", "iEu63s1rhn_kegTr"),
+        "voice_name": "Gaspard",
+    },
+    "pt": {
+        "code": "pt", "label": "Portuguese", "native": "Português",
+        "lang": gradbot.Lang.Pt,
+        "voice_id": os.getenv("GRADIUM_VOICE_ID_PT", "Qit9Oc9fEO9yXsVw"),
+        "voice_name": "Caio",
+    },
+}
+
+
+def _norm_lang(code: str | None) -> str:
+    c = str(code or "en").strip().lower()[:2]
+    return c if c in LANGUAGES else "en"
+
+
 ROOT = pathlib.Path(__file__).parent
 SAMPLE_VISIT = ROOT / "data" / "sample_visit"
 app = fastapi.FastAPI(title="Site Visit Copilot")
 VISITS: dict[str, engine.Visit] = {}
 SCHEMA = schema_mod.load()
+_TRANSLATED_SCHEMAS: dict[str, dict] = {}
+_TRANSLATION_CACHE: dict[tuple[str, str], str] = {}
+_SCHEMA_LOCKS: dict[str, asyncio.Lock] = {}
 
 
 def _visit(visit_id: str) -> engine.Visit:
@@ -88,11 +136,113 @@ def _state(v: engine.Visit) -> dict:
     }
 
 
-# ── REST: schema + visits ─────────────────────────────────────────────────
+# ── REST: languages, schema, translation + visits ─────────────────────────
+
+@app.get("/api/languages")
+async def get_languages():
+    return {
+        "languages": [
+            {"code": m["code"], "label": m["label"], "native": m["native"],
+             "voice_id": m["voice_id"], "voice_name": m["voice_name"]}
+            for m in LANGUAGES.values()
+        ]
+    }
+
+
+async def _translate_batch(lang_code: str, texts: list[str]) -> dict[str, str]:
+    lang_code = _norm_lang(lang_code)
+    unique = [t for t in dict.fromkeys(t for t in texts if t and str(t).strip())]
+    if lang_code == "en" or not unique or not gemini.available():
+        return {t: t for t in unique}
+
+    missing = [t for t in unique if (lang_code, t) not in _TRANSLATION_CACHE]
+    if missing:
+        lang_label = LANGUAGES[lang_code]["label"]
+        system = (
+            f"You translate UI and solar/heat-pump site-visit checklist strings into natural, "
+            f"idiomatic {lang_label}. Keep technical units (kW, A, m, PV) and numbers intact. "
+            f'Return JSON only as {{"translations": ["...", ...]}} with the exact same number '
+            f"of elements and in the exact same order as the input array."
+        )
+        try:
+            out = await gemini.ask_json(
+                system,
+                [f"Translate to {lang_label}:\n{json.dumps(missing, ensure_ascii=False)}"],
+                model=gemini.FAST_MODEL,
+                retries=1,
+            )
+            translated = out.get("translations") if isinstance(out, dict) else None
+            if isinstance(translated, list) and len(translated) == len(missing):
+                for src, dst in zip(missing, translated):
+                    _TRANSLATION_CACHE[(lang_code, src)] = str(dst or src)
+        except Exception as exc:
+            log.warning("translation to %s failed: %s", lang_code, exc)
+
+    return {t: _TRANSLATION_CACHE.get((lang_code, t), t) for t in unique}
+
+
+async def _schema_for_lang(lang_code: str) -> dict:
+    lang_code = _norm_lang(lang_code)
+    if lang_code == "en" or not gemini.available():
+        return SCHEMA
+    if lang_code in _TRANSLATED_SCHEMAS:
+        return _TRANSLATED_SCHEMAS[lang_code]
+
+    lock = _SCHEMA_LOCKS.setdefault(lang_code, asyncio.Lock())
+    async with lock:
+        if lang_code in _TRANSLATED_SCHEMAS:
+            return _TRANSLATED_SCHEMAS[lang_code]
+        strings: list[str] = []
+        if SCHEMA.get("title"):
+            strings.append(SCHEMA["title"])
+        for b in SCHEMA.get("blocks", []):
+            if b.get("title"):
+                strings.append(b["title"])
+            for seg in b.get("segments", []):
+                if seg.get("title"):
+                    strings.append(seg["title"])
+                for it in seg.get("items", []):
+                    if it.get("label"):
+                        strings.append(it["label"])
+                    if it.get("hint"):
+                        strings.append(it["hint"])
+                    for opt in it.get("options") or []:
+                        strings.append(opt)
+
+        mapping = await _translate_batch(lang_code, strings)
+        translated = json.loads(json.dumps(SCHEMA))
+        if translated.get("title"):
+            translated["title"] = mapping.get(translated["title"], translated["title"])
+        for b in translated.get("blocks", []):
+            if b.get("title"):
+                b["title"] = mapping.get(b["title"], b["title"])
+            for seg in b.get("segments", []):
+                if seg.get("title"):
+                    seg["title"] = mapping.get(seg["title"], seg["title"])
+                for it in seg.get("items", []):
+                    if it.get("label"):
+                        it["label"] = mapping.get(it["label"], it["label"])
+                    if it.get("hint"):
+                        it["hint"] = mapping.get(it["hint"], it["hint"])
+                    if it.get("options"):
+                        it["option_labels"] = {opt: mapping.get(opt, opt) for opt in it["options"]}
+        _TRANSLATED_SCHEMAS[lang_code] = translated
+        return translated
+
 
 @app.get("/api/schema")
-async def get_schema():
-    return SCHEMA
+async def get_schema(lang: str = "en"):
+    return await _schema_for_lang(lang)
+
+
+class TranslateIn(BaseModel):
+    lang: str = "en"
+    texts: list[str] = []
+
+
+@app.post("/api/translate")
+async def translate_texts(body: TranslateIn):
+    return {"translations": await _translate_batch(body.lang, body.texts[:120])}
 
 
 @app.get("/api/health")
@@ -212,6 +362,7 @@ class Live:
     watch_busy: bool = False
     user_turn: int | None = None
     frame_n: int = 0
+    lang: str = "en"
 
 
 LIVE: dict[str, Live] = {}
@@ -292,8 +443,9 @@ async def _analyze_frame(live: Live, frame: bytes, fast: bool) -> tuple[dict, st
     live.frame_n += 1
     name = engine.add_photo(v, f"live_{live.frame_n:03d}.jpg", frame, source="live")
     focus = _item(v, live.focus)
+    lang_label = LANGUAGES[_norm_lang(live.lang)]["label"]
     try:
-        a = await engine.analyze_photo(v, name, focus=focus, fast=fast)
+        a = await engine.analyze_photo(v, name, focus=focus, fast=fast, language=lang_label)
     except Exception:
         v.photos.pop(name, None)
         raise
@@ -378,52 +530,78 @@ def _tool_defs() -> list:
                         "plate, a heat pump's noise level, a regulation. Keep the query short.",
                         obj({"query": {"type": "string"}}, ["query"])),
         gradbot.ToolDef("summary", "Summarize progress: how much is filled, conflicts, top risks.", obj({})),
+        gradbot.ToolDef("switch_language",
+                        "Switch the voice model, speech recognition, and UI language when the installer "
+                        "starts speaking another language or asks to switch languages. Supported codes: "
+                        "en (English), es (Spanish), de (German), fr (French), pt (Portuguese).",
+                        obj({"language": {"type": "string", "enum": ["en", "es", "de", "fr", "pt"]}}, ["language"])),
     ]
 
 
 def _prompt(live: Live) -> str:
     v = live.visit
     c = engine.status_counts(v)
+    meta = LANGUAGES[_norm_lang(live.lang)]
+    lang_label = meta["label"]
+    strict_lang = (
+        f"CRITICAL LANGUAGE RULE: The technician ONLY understands {lang_label}. "
+        f"You MUST speak 100% in {lang_label} for EVERY SINGLE WORD you say — never speak English or mix languages. "
+        f"Translate all checklist labels, findings, coaching, and warnings naturally into {lang_label} when speaking."
+        if live.lang != "en" else
+        "Speak exclusively in English unless the installer switches to another language."
+    )
     return f"""\
+{strict_lang}
+
 You are the voice of a Site Visit Copilot on a live call with a solar / heat-pump installer who is
 standing in a customer's home with their phone camera. The homeowner may also be talking.
-Your job: get the installer's site-visit checklist complete and correct before they leave the house.
+Your job: guide the installer step by step in {lang_label} to complete the site-visit checklist before they leave.
 
 Current checklist: {c['filled']} filled, {c['missing']} missing, {c['conflict']} conflicts, {c['needs human']} need a human.
 
+LANGUAGE & FORM TRANSLATION
+- Speak ONLY in {lang_label}. Never switch back to English unless the user explicitly asks for English.
+- If the installer speaks to you in a different supported language (en, es, de, fr, pt) or asks to switch languages,
+  call switch_language immediately so the native Gradium voice and speech recognition switch to that language.
+- Behind the scenes, the form schema uses canonical English option strings: when calling record_answer,
+  translate the installer's or homeowner's answer into the EXACT canonical option string from get_open_items
+  (e.g. "gas boiler", "PV", "yes") for "value", while keeping "quote" as their exact verbatim words in {lang_label}.
+
 HOW YOU WORK
-- Start by calling get_open_items, greet in one short line, and propose the most valuable next thing.
-- Guide ONE thing at a time: call focus_item, ask them to show it ("Point the camera at the meter cabinet, cover open"),
-  then call check_camera. Relay the tool's "say" text, then move on to the next open item.
+- Start by calling get_open_items, greet in one short line in {lang_label}, and propose the most valuable next thing.
+- Guide ONE thing at a time: call focus_item, ask them in {lang_label} to show it, then call check_camera.
+  Explain the camera result in {lang_label}, then move on to the next open item.
 - When someone states a fact that answers a checklist item (heating age, hot water, wishes, budget...),
-  call record_answer with their exact words as the quote. If it conflicts with a photo, tell them briefly.
-- Warn immediately about high risks the tools report (asbestos, old meter cabinet, main fuse, no hot-water tank).
-- Use lookup only for facts you need (type-plate model, noise level, rules). Say the answer in one sentence.
-- When you come back after a silence, call get_open_items first and report any new camera findings.
+  call record_answer with their exact words as the quote and the canonical option as value. If it conflicts with a photo, tell them briefly in {lang_label}.
+- Warn immediately in {lang_label} about high risks the tools report (asbestos, old meter cabinet, main fuse, no hot-water tank).
+- Use lookup only for facts you need (type-plate model, noise level, rules). Say the answer in one sentence in {lang_label}.
+- When you come back after a silence, call get_open_items first and report any new camera findings in {lang_label}.
 
 HOW YOU TALK
-- Hands-busy, on site: one or two short spoken sentences. No lists, no markdown, no ids.
-- Before a tool call say a tiny acknowledgment ("Let me look.", "One sec."), then call it.
+- Hands-busy, on site: one or two short spoken sentences in {lang_label}. No lists, no markdown, no ids.
+- Before a tool call say a tiny acknowledgment in {lang_label}, then call it.
 - Never invent what the camera sees or what the checklist contains; that only comes from tools.
-- Speak item labels naturally, never the item_id.
+- Speak item labels naturally in {lang_label}, never the item_id.
 """
 
 
 def _session_config(live: Live) -> gradbot.SessionConfig:
+    meta = LANGUAGES[_norm_lang(live.lang)]
+    lang = meta["lang"]
     return gradbot.SessionConfig(
-        voice_id=GRADIUM_VOICE_ID,
+        voice_id=meta["voice_id"],
         instructions=_prompt(live),
-        language=gradbot.Lang.En,
+        language=lang,
         tools=_tool_defs(),
         assistant_speaks_first=True,
         silence_timeout_s=SILENCE_REENGAGE_S,
         flush_duration_s=GRADBOT_FLUSH_S,
-        rewrite_rules=gradbot.Lang.En.rewrite_rules,
+        rewrite_rules=lang.rewrite_rules,
         llm_extra_config=LLM_EXTRA_CONFIG or None,
     )
 
 
-async def _on_tool(live: Live, handle) -> None:
+async def _on_tool(live: Live, handle, input_handle=None) -> None:
     v, args = live.visit, handle.args or {}
     log.info("tool %s %s", handle.name, args)
     try:
@@ -444,22 +622,27 @@ async def _on_tool(live: Live, handle) -> None:
         elif handle.name == "check_camera":
             if args.get("item_id") and _item(v, args["item_id"]):
                 live.focus = args["item_id"]
+            lang_label = LANGUAGES[_norm_lang(live.lang)]["label"]
             frame = await _fresh_frame(live)
             if not frame:
-                await handle.send_json({"say": "I can't see the camera. Turn it on and point it at the spot."})
+                await handle.send_json({"camera_available": False, "respond_in": lang_label,
+                                        "message": "Camera is off; ask the installer to turn it on and point it at the spot."})
                 return
             a, name, labels = await _analyze_frame(live, frame, fast=False)
             q = a.get("quality") or {}
             coach = a.get("coach") or a.get("caption") or ""
-            if name:
-                say = f"Got it, saved for {', '.join(labels)}. {coach}" if labels else coach
-            else:
-                say = coach or ("That shot isn't usable: " + ", ".join(q.get("issues") or ["try again"]) + ".")
             risks = [r["text"] for r in a.get("risks") or [] if r.get("level") == "high"]
             await _push(live, {"type": "watch", "coach": coach, "caption": a.get("caption", ""),
                                "captured": labels if name else [], "quality": q})
-            await handle.send_json({"say": say, "saved": bool(name), "high_risks": risks,
-                                    "next_open": engine.open_items(v, 2)})
+            await handle.send_json({
+                "saved": bool(name),
+                "saved_for": labels if name else [],
+                "coach": coach,
+                "issues": q.get("issues") or [],
+                "high_risks": risks,
+                "next_open": engine.open_items(v, 2),
+                "respond_in": lang_label,
+            })
         elif handle.name == "record_answer":
             it = _item(v, args.get("item_id"))
             if not it:
@@ -488,11 +671,117 @@ async def _on_tool(live: Live, handle) -> None:
         elif handle.name == "summary":
             await handle.send_json({"counts": engine.status_counts(v),
                                     "flags": [f["text"] for f in v.result["flags"][:4]]})
+        elif handle.name == "switch_language":
+            code = _norm_lang(args.get("language"))
+            live.lang = code
+            meta = LANGUAGES[code]
+            if input_handle is not None:
+                await input_handle.send_config(_session_config(live))
+            await _push(live, {"type": "language", "language": code})
+            v.log(f"Language switched to {meta['native']} ({meta['voice_name']})")
+            await handle.send_json({"switched": True, "language": meta["label"], "voice": meta["voice_name"]})
         else:
             await handle.send_error(f"Unknown tool {handle.name}")
     except Exception as exc:
         log.exception("tool %s failed", handle.name)
         await handle.send_json({"say": "That check failed, let's try again in a moment.", "error": str(exc)[:200]})
+
+
+# ── Gemini OpenAI-compat shim (preserves thought_signature for tool calls) ─
+
+_THOUGHT_SIGS: dict[str, str] = {}
+_THOUGHT_SIG_FALLBACK = "skip_thought_signature_validator"
+
+
+def _remember_sig(tc_id: str | None, sig: str | None) -> None:
+    if not tc_id or not sig:
+        return
+    _THOUGHT_SIGS[tc_id] = sig
+    if len(_THOUGHT_SIGS) > 500:
+        _THOUGHT_SIGS.pop(next(iter(_THOUGHT_SIGS)))
+
+
+def _normalize_response_chunk(chunk: dict) -> bool:
+    """Record Gemini thought_signatures and fill OpenAI-required `index` on
+    streaming `delta.tool_calls` (Gemini omits `index`, which gradbot's SSE parser requires)."""
+    changed = False
+    for choice in chunk.get("choices") or []:
+        container = choice.get("delta") or choice.get("message") or {}
+        tool_calls = container.get("tool_calls")
+        if isinstance(tool_calls, list):
+            for i, tc in enumerate(tool_calls):
+                if "index" not in tc:
+                    tc["index"] = i
+                    changed = True
+                sig = (tc.get("extra_content") or {}).get("google", {}).get("thought_signature")
+                _remember_sig(tc.get("id"), sig)
+    return changed
+
+
+def _inject_thought_signatures(payload: dict) -> dict:
+    for msg in payload.get("messages") or []:
+        if msg.get("role") == "assistant" and isinstance(msg.get("tool_calls"), list):
+            for tc in msg["tool_calls"]:
+                extra = tc.get("extra_content") or {}
+                google = extra.get("google") or {}
+                if not google.get("thought_signature"):
+                    sig = _THOUGHT_SIGS.get(tc.get("id", ""), _THOUGHT_SIG_FALLBACK)
+                    tc["extra_content"] = {**extra, "google": {**google, "thought_signature": sig}}
+    return payload
+
+
+@app.post("/api/gemini-openai/chat/completions")
+async def gemini_openai_proxy(request: Request):
+    """Transparent OpenAI-compat proxy to Gemini that normalizes streaming
+    tool_call chunks (`index`) and preserves/injects `thought_signature` so
+    Gemini 3.x tool calling works cleanly with gradbot."""
+    payload = _inject_thought_signatures(await request.json())
+    auth = request.headers.get("authorization") or (f"Bearer {GEMINI_API_KEY}" if GEMINI_API_KEY else "")
+    headers = {"Content-Type": "application/json"}
+    if auth:
+        headers["Authorization"] = auth
+    url = f"{GEMINI_OPENAI_UPSTREAM}/chat/completions"
+
+    if payload.get("stream"):
+        client = httpx.AsyncClient(timeout=60)
+        req = client.build_request("POST", url, headers=headers, json=payload)
+        resp = await client.send(req, stream=True)
+        if resp.status_code >= 400:
+            body = await resp.aread()
+            await resp.aclose()
+            await client.aclose()
+            log.warning("Gemini voice LLM error %d: %s", resp.status_code, body.decode("utf-8", "ignore")[:400])
+            return Response(content=body, status_code=resp.status_code,
+                            media_type=resp.headers.get("content-type", "application/json"))
+
+        async def stream_sse():
+            try:
+                async for line in resp.aiter_lines():
+                    if line.startswith("data: ") and line != "data: [DONE]":
+                        try:
+                            chunk = json.loads(line[6:])
+                            if _normalize_response_chunk(chunk):
+                                line = "data: " + json.dumps(chunk)
+                        except Exception:
+                            pass
+                    yield (line + "\n").encode("utf-8")
+            finally:
+                await resp.aclose()
+                await client.aclose()
+
+        return StreamingResponse(stream_sse(), status_code=resp.status_code, media_type="text/event-stream")
+
+    async with httpx.AsyncClient(timeout=60) as client:
+        resp = await client.post(url, headers=headers, json=payload)
+    if resp.status_code == 200:
+        try:
+            _normalize_response_chunk(resp.json())
+        except Exception:
+            pass
+    else:
+        log.warning("Gemini voice LLM error %d: %s", resp.status_code, resp.text[:400])
+    return Response(content=resp.content, status_code=resp.status_code,
+                    media_type=resp.headers.get("content-type", "application/json"))
 
 
 @app.websocket("/ws/call")
@@ -502,29 +791,53 @@ async def ws_call(websocket: fastapi.WebSocket):
 
     def on_start(msg: dict) -> gradbot.SessionConfig:
         v = VISITS.get(str(msg.get("visit_id"))) or _new_visit()
+        lang = _norm_lang(msg.get("language"))
         live = Live(sid=str(msg.get("sid") or os.urandom(6).hex()), visit=v, websocket=tap,
-                    watching=bool(msg.get("watch")))
+                    watching=bool(msg.get("watch")), lang=lang)
         LIVE[live.sid] = live
         holder["live"] = live
-        v.log("Live call started")
+        meta = LANGUAGES[lang]
+        v.log(f"Live call started ({meta['native']} · {meta['voice_name']})")
         return _session_config(live)
 
     def on_config(msg: dict) -> gradbot.SessionConfig:
         live = holder["live"]
         if "watch" in msg:
             live.watching = bool(msg["watch"])
+        if "language" in msg:
+            new_lang = _norm_lang(msg["language"])
+            if new_lang != live.lang:
+                live.lang = new_lang
+                meta = LANGUAGES[new_lang]
+                live.visit.log(f"Language switched to {meta['native']} ({meta['voice_name']})")
         return _session_config(live)
 
-    async def on_tool_call(handle, _input, _ws):
+    async def on_tool_call(handle, input_handle, _ws):
         live = holder.get("live")
         if live is None:
             await handle.send_error("not started")
             return
-        await _on_tool(live, handle)
+        await _on_tool(live, handle, input_handle=input_handle)
+
+    run_kwargs = dict(GRADBOT_CFG.client_kwargs)
+    upstream = (run_kwargs.get("llm_base_url") or "").rstrip("/")
+    if "generativelanguage.googleapis.com" in upstream:
+        server = websocket.scope.get("server")
+        port = server[1] if server and server[1] else 8420
+        run_kwargs["llm_base_url"] = f"http://127.0.0.1:{port}/api/gemini-openai"
+    elif upstream:
+        run_kwargs["llm_base_url"] = upstream
 
     try:
-        await gradbot.websocket.handle_session(tap, config=GRADBOT_CFG, on_start=on_start,
-                                               on_config=on_config, on_tool_call=on_tool_call)
+        await gradbot.websocket.handle_session(
+            tap,
+            run_kwargs=run_kwargs,
+            output_format=GRADBOT_CFG.audio_format,
+            debug=GRADBOT_CFG.debug,
+            on_start=on_start,
+            on_config=on_config,
+            on_tool_call=on_tool_call,
+        )
     finally:
         live = holder.get("live")
         if live:
