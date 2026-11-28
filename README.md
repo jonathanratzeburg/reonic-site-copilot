@@ -105,7 +105,8 @@ Stored values stay in English, the way Reonic's checklist defines its options; e
 installer's exact words **plus an English translation**, so the evidence stays checkable.
 
 Voice calls go through a small relay in `main.py` (`/api/gemini-openai`) that fixes Gemini 3.x streaming
-tool calls for gradbot (missing `index`, `thought_signature`).
+tool calls for gradbot (missing `index`, `thought_signature`). It only accepts the app's own per-process
+token, so it can't be used from outside to spend the Gemini account (see SECURITY.md).
 
 ## Partner technologies
 
@@ -114,7 +115,7 @@ tool calls for gradbot (missing `index`, `thought_signature`).
 | **Gradium** | Real-time voice (STT + TTS, turn-taking, barge-in) via [gradbot](https://github.com/gradium-ai/gradbot) |
 | **Google Gemini** | Photo and live-frame vision, transcript extraction, translations, and the voice agent's brain (OpenAI-compatible endpoint) |
 | **Tavily** | `lookup` tool on the call (type-plate model, heat-pump noise level, regulations) |
-| **Aikido** | Security scan of this repo |
+| **Aikido** | Security scan of this repo (dependencies, secrets, code, AI code analysis): 9 findings in 8 groups, all fixed with regression tests. See [SECURITY.md](SECURITY.md) |
 
 ## Run it
 
@@ -199,8 +200,9 @@ uv run python scripts/sim_call.py --lang es  # rehearse a Spanish call in text m
   used as-is.
 - **Send to Reonic** is a demo unless `REONIC_WEBHOOK_URL` is set; Reonic's API for writing checklist
   answers wasn't available, so the payload follows their suggested output format plus part ids.
-- **Visits live in memory:** a server restart loses them. No login: anyone with the URL can use your
-  API credits.
+- **Visits live in memory:** a server restart loses them (the most recent 200 are kept). No login by
+  default: set `COPILOT_PASSWORD` before exposing the app to the internet. Uploads are size- and
+  rate-limited either way (see [SECURITY.md](SECURITY.md)).
 - **Languages:** the voice stack (Gradium) speaks English, French, German, Spanish and Portuguese, and
   the app offers all five. Polish or Russian would need another speech provider.
 - **Rules by wording:** domain flags find questions by their text, so a checklist with very
@@ -214,7 +216,9 @@ uv run python scripts/sim_call.py --lang es  # rehearse a Spanish call in text m
 main.py                 FastAPI app: REST API, live call (gradbot websocket), camera frames, call tools, push
 copilot/engine.py       pipeline: photo analysis, transcript extraction, grounding, fusion, flags, call script, export
 copilot/schema.py       checklist loader: Reonic's format → questions, options with part ids, photo slots, visibility
-copilot/gemini.py       Gemini wrapper (JSON output, retries, image downscaling)
+copilot/gemini.py       Gemini wrapper (JSON output, retries, image downscaling and size limits)
+copilot/guard.py        request guard: size limits, rate limits, optional password (COPILOT_PASSWORD)
+SECURITY.md             Aikido scan results and how each finding was fixed
 static/index.html       single-page UI (shadcn/ui style, 5 languages): full-screen call, checklist, report
 static/styles.css       design system
 scripts/sim_call.py     text-mode call rehearsal

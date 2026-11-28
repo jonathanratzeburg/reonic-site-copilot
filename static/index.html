@@ -278,7 +278,7 @@
 <script src="static/js/synced-audio-player.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
-const SID = crypto.randomUUID?.() || Math.random().toString(36).slice(2);
+const SID = crypto.randomUUID?.() || [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 let schema = null, visit = null, visitId = null, version = -1, editing = null, statusFilter = "all";
 let droppedFiles = [], camOn = false, camStream = null, ws = null, player = null, callLive = false, isRecording = false, curA = null, curU = null;
 let currentLang = ["en", "es", "de", "fr", "pt"].includes(localStorage.getItem("lang")) ? localStorage.getItem("lang") : "en";
@@ -647,7 +647,10 @@ const tr = (text) => {
   if (!text || currentLang === "en") return text;
   return (trCache[currentLang] && trCache[currentLang][text]) || text;
 };
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// Everything that goes into innerHTML passes through esc() (text/attributes) or num() (counts).
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (x) => Number(x) || 0;
+const sel = (id) => `.item[data-id="${CSS.escape(String(id))}"]`;  // checklist row by item id
 const fmt = (v) => Array.isArray(v) ? v.join(", ") : (v ?? "");
 
 function applyI18n() {
@@ -749,9 +752,9 @@ const ICONS = {
   applyI18n();
   const h = await fetch("api/health").then((r) => r.json());
   $("health").innerHTML = [["Gemini", h.gemini], ["Gradium", h.gradium], ["Tavily", h.tavily]]
-    .map(([n, ok]) => `<span class="health-chip ${ok ? "ok" : ""}"><span class="dot"></span>${n}${ok ? "" : " · " + t("noKey")}</span>`).join("");
+    .map(([n, ok]) => `<span class="health-chip ${ok ? "ok" : ""}"><span class="dot"></span>${esc(n)}${ok ? "" : " · " + esc(t("noKey"))}</span>`).join("");
   const saved = localStorage.getItem("visitId");
-  if (saved) { const r = await fetch(`api/visits/${saved}`); if (r.ok) return adopt(await r.json()); }
+  if (saved) { const r = await fetch(`api/visits/${encodeURIComponent(saved)}`); if (r.ok) return adopt(await r.json()); }
   adopt(await fetch("api/visits/empty", { method: "POST" }).then((r) => r.json()));
 })();
 
@@ -764,7 +767,7 @@ function adopt(state) {
 setInterval(async () => {
   if (!visitId) return;
   try {
-    const r = await fetch(`api/visits/${visitId}?since=${version}`);
+    const r = await fetch(`api/visits/${encodeURIComponent(visitId)}?since=${num(version)}`);
     if (!r.ok) return;
     const s = await r.json();
     if (!s.unchanged) render(s); else renderProgress(s.progress);
@@ -776,7 +779,7 @@ function renderProgress(p) {
   const pct = p && p.total ? Math.round((p.done / p.total) * 100) : (p?.stage === "done" ? 100 : 0);
   $("progressBar").style.width = (p?.stage === "photos" ? pct : 0) + "%";
 }
-function statusClass(s) { return s === "needs human" ? "s-needs" : s === "not possible" ? "s-np" : "s-" + s; }
+function statusClass(s) { return s === "needs human" ? "s-needs" : s === "not possible" ? "s-np" : "s-" + esc(s); }
 function statusLabel(s) {
   return ({ filled: t("filled"), missing: t("missing"), conflict: t("conflict"), "needs human": t("needsReview"), "not possible": t("notPossible") }[s]) || s;
 }
@@ -812,9 +815,9 @@ function render(s) {
     ["needs human", t("needsReview"), c["needs human"] || 0, "needs"],
     ...(c["not possible"] ? [["not possible", t("notPossible"), c["not possible"], "np"]] : []),
   ];
-  $("counts").innerHTML = filterBtns.map(([key, label, num, dot]) =>
-    `<button type="button" class="stat-pill ${statusFilter === key ? "active" : ""}" data-filter="${key}">` +
-    `${dot ? `<span class="s-dot ${dot}"></span>` : ""}<b>${num}</b> ${esc(label)}</button>`
+  $("counts").innerHTML = filterBtns.map(([key, label, n, dot]) =>
+    `<button type="button" class="stat-pill ${statusFilter === key ? "active" : ""}" data-filter="${esc(key)}">` +
+    `${dot ? `<span class="s-dot ${esc(dot)}"></span>` : ""}<b>${num(n)}</b> ${esc(label)}</button>`
   ).join("");
 
   $("flags").innerHTML = (s.result.flags || []).map((f) => {
@@ -858,14 +861,14 @@ function render(s) {
   const asked = Object.keys(items).filter((id) => findItem(id)?.type !== "signature");  // same count as "Question n of N"
   const answered = asked.filter((id) => ["filled", "not possible"].includes(items[id].status)).length;
   $("cvChecklist").textContent = tf("checklistOf", { a: answered, b: asked.length });
-  if (editing) document.querySelector(`.item[data-id="${editing}"]`)?.classList.add("editing");
-  if (currentItem && callLive) document.querySelector(`.item[data-id="${currentItem}"]`)?.classList.add("current");
+  if (editing) document.querySelector(sel(editing))?.classList.add("editing");
+  if (currentItem && callLive) document.querySelector(sel(currentItem))?.classList.add("current");
 
   if ((s.photos || []).length) {
     $("gallery").innerHTML = s.photos.map((p) => {
       const bad = p.quality && p.quality.usable === false;
       const issuesText = (p.quality?.issues || []).map((iss) => tr(iss)).join(", ");
-      return `<figure class="photo-card"><div class="photo-thumb"><img src="api/visits/${visitId}/photos/${encodeURIComponent(p.name)}" alt="${esc(p.name)}" data-zoom />` +
+      return `<figure class="photo-card"><div class="photo-thumb"><img src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(p.name)}" alt="${esc(p.name)}" data-zoom />` +
         `${p.source === "live" ? `<span class="photo-live-tag">${esc(t("live"))}</span>` : ""}</div>` +
         `<figcaption><div class="photo-name" title="${esc(p.name)}">${esc(p.name)}</div>` +
         `<div class="photo-caption">${esc(p.caption ? tr(p.caption) : t("analyzing"))}</div>` +
@@ -884,8 +887,8 @@ function render(s) {
     $("segments").innerHTML = s.segments.map((g) => {
       const isCited = cited.has(g.idx);
       const isLive = g.source === "live";
-      return `<div id="seg-${g.idx}" class="seg-row ${isCited ? "cited" : ""} ${isLive ? "live" : ""}">` +
-        `<span class="seg-idx">#${g.idx}</span>` +
+      return `<div id="seg-${esc(g.idx)}" class="seg-row ${isCited ? "cited" : ""} ${isLive ? "live" : ""}">` +
+        `<span class="seg-idx">#${esc(g.idx)}</span>` +
         `<div class="seg-body">${g.speaker ? `<span class="seg-speaker">${esc(g.speaker)}</span>` : ""}${esc(g.text)}</div>` +
         `<div class="seg-tags">${isCited ? `<span class="seg-tag">${esc(t("cited"))}</span>` : ""}${isLive ? `<span class="seg-tag">${esc(t("live"))}</span>` : ""}</div></div>`;
     }).join("");
@@ -911,8 +914,8 @@ function itemHtml(it, r) {
   const empty = r.value == null || (Array.isArray(r.value) && !r.value.length) || r.value === "";
   let ev = "";
   for (const e of r.evidence || []) {
-    if (e.type === "photo") ev += `<img title="${esc(e.detail || e.file)}" alt="${esc(e.file)}" src="api/visits/${visitId}/photos/${encodeURIComponent(e.file)}" data-zoom />`;
-    else if (e.type === "transcript") ev += `<span class="quote" data-seg="${e.segment}"><span class="quote-idx">#${e.segment}</span>“${esc(e.quote)}”` +
+    if (e.type === "photo") ev += `<img title="${esc(e.detail || e.file)}" alt="${esc(e.file)}" src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(e.file)}" data-zoom />`;
+    else if (e.type === "transcript") ev += `<span class="quote" data-seg="${esc(e.segment)}"><span class="quote-idx">#${esc(e.segment)}</span>“${esc(e.quote)}”` +
       `${e.translation ? `<span class="quote-tr">→ ${esc(e.translation)}</span>` : ""}</span>`;
     else if (e.type === "human") ev += `<span class="human">${esc(t("confirmedByYou"))}</span>`;
   }
@@ -923,10 +926,10 @@ function itemHtml(it, r) {
     : (empty ? t("notAnswered") : esc(fmtDisplayValue(it, r.value)));
 
   const actionBtn = it.type !== "image" && it.type !== "signature"
-    ? `<button class="btn btn-ghost btn-xs" type="button" data-edit="${it.id}">${esc(editing === it.id ? t("close") : t("edit"))}</button>`
-    : (it.type === "image" ? `<button class="btn btn-ghost btn-xs" type="button" data-upload="${it.id}">${esc(t("addPhoto"))}</button>` : "");
+    ? `<button class="btn btn-ghost btn-xs" type="button" data-edit="${esc(it.id)}">${esc(editing === it.id ? t("close") : t("edit"))}</button>`
+    : (it.type === "image" ? `<button class="btn btn-ghost btn-xs" type="button" data-upload="${esc(it.id)}">${esc(t("addPhoto"))}</button>` : "");
 
-  return `<div class="item" data-id="${it.id}">
+  return `<div class="item" data-id="${esc(it.id)}">
     <div class="item-top">
       <div class="item-label">${esc(it.label)}${codeTag(it)}</div>
       <div class="item-right">
@@ -958,12 +961,12 @@ function editorHtml(it, r) {
 }
 const saveBtns = (it) =>
   `<div class="edit-actions">` +
-  `<button class="btn btn-default btn-sm primary" type="button" data-save="${it.id}">${esc(t("save"))}</button>` +
-  `<button class="btn btn-outline btn-sm" type="button" data-reset="${it.id}">${esc(t("resetToAi"))}</button>` +
-  `<button class="btn btn-ghost btn-sm" type="button" data-cancel-edit="${it.id}">${esc(t("cancel"))}</button></div>`;
+  `<button class="btn btn-default btn-sm primary" type="button" data-save="${esc(it.id)}">${esc(t("save"))}</button>` +
+  `<button class="btn btn-outline btn-sm" type="button" data-reset="${esc(it.id)}">${esc(t("resetToAi"))}</button>` +
+  `<button class="btn btn-ghost btn-sm" type="button" data-cancel-edit="${esc(it.id)}">${esc(t("cancel"))}</button></div>`;
 
 function flash(id) {
-  const el = document.querySelector(`.item[data-id="${id}"]`);
+  const el = document.querySelector(sel(id));
   if (el) { el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }
 }
 
@@ -987,7 +990,7 @@ document.addEventListener("click", async (ev) => {
   }
   const scopeBtn = t.closest("[data-scope]");
   if (scopeBtn && visitId) {
-    const r = await fetch(`api/visits/${visitId}/scope`, { method: "POST", headers: { "Content-Type": "application/json" },
+    const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/scope`, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ block_id: scopeBtn.dataset.scope, on: scopeBtn.dataset.on === "1" }) });
     if (r.ok) render(await r.json());
     return;
@@ -1000,7 +1003,7 @@ document.addEventListener("click", async (ev) => {
   if (flag?.dataset.item) {
     if (statusFilter !== "all" && visit) { statusFilter = "all"; render(visit); }
     switchTab("checklist");
-    document.querySelector(`.item[data-id="${flag.dataset.item}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    document.querySelector(sel(flag.dataset.item))?.scrollIntoView({ block: "center", behavior: "smooth" });
     flash(flag.dataset.item);
     return;
   }
@@ -1021,7 +1024,7 @@ document.addEventListener("click", async (ev) => {
       value = it.type === "checkbox" ? [...row.querySelectorAll("[data-opt]:checked")].map((x) => x.value) : row.querySelector("[data-input]").value;
     }
     editing = null;
-    const r = await fetch(`api/visits/${visitId}/items/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value }) });
+    const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/items/${encodeURIComponent(id)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value }) });
     if (r.ok) render(await r.json()); else alert((await r.json()).detail);
     return;
   }
@@ -1054,7 +1057,7 @@ $("tabs").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-tab]");
   if (btn) switchTab(btn.dataset.tab);
 });
-$("btnExport").onclick = () => (location.href = `api/visits/${visitId}/export`);
+$("btnExport").onclick = () => (location.href = `api/visits/${encodeURIComponent(visitId)}/export`);
 $("btnSample").onclick = async () => adopt(await fetch("api/visits/sample", { method: "POST" }).then((r) => r.json()));
 $("btnAddPhotos").onclick = () => pickPhotos();
 
@@ -1063,7 +1066,7 @@ function pickPhotos() {
   inp.onchange = async () => {
     if (!inp.files.length) return;
     const fd = new FormData(); [...inp.files].forEach((f) => fd.append("photos", f));
-    await fetch(`api/visits/${visitId}/photos`, { method: "POST", body: fd });
+    await fetch(`api/visits/${encodeURIComponent(visitId)}/photos`, { method: "POST", body: fd });
   };
   inp.click();
 }
@@ -1118,7 +1121,7 @@ async function startCamera() {
     $("btnCamLabel").textContent = t("camOn");
     $("btnCam").classList.add("cam-active");
     const cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
-    $("camSelect").innerHTML = cams.map((c, i) => `<option value="${c.deviceId}">${esc(c.label || "Camera " + (i + 1))}</option>`).join("");
+    $("camSelect").innerHTML = cams.map((c, i) => `<option value="${esc(c.deviceId)}">${esc(c.label || "Camera " + (i + 1))}</option>`).join("");
     $("camSelect").hidden = cams.length < 2;
   } catch (e) {
     console.error(e);
@@ -1137,13 +1140,13 @@ function grabFrame(maxEdge = 1280) {
 }
 async function sendFrame(watch) {
   const image = grabFrame(); if (!image || !callLive) return;
-  try { await fetch(`api/frames/${SID}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image, watch }) }); } catch {}
+  try { await fetch(`api/frames/${encodeURIComponent(SID)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image, watch }) }); } catch {}
 }
 $("btnSnap").onclick = async () => {
   const image = grabFrame(1600); if (!image) return;
   const blob = await (await fetch(image)).blob();
   const fd = new FormData(); fd.append("photos", blob, `snap_${Date.now()}.jpg`);
-  await fetch(`api/visits/${visitId}/photos`, { method: "POST", body: fd });
+  await fetch(`api/visits/${encodeURIComponent(visitId)}/photos`, { method: "POST", body: fd });
 };
 setInterval(() => { if (callLive && camOn && $("watch").checked) sendFrame(true); }, 3500);
 $("watch").onchange = () => { if (callLive) ws?.send(JSON.stringify({ type: "config", watch: $("watch").checked })); };
@@ -1218,8 +1221,8 @@ function onCustom(m) {
     if (statusFilter !== "all" && visit) { statusFilter = "all"; render(visit); }
     switchTab("checklist");
     flash(m.item_id);
-    document.querySelector(`.item[data-id="${m.item_id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-    document.querySelector(`.item[data-id="${m.item_id}"]`)?.classList.add("current");
+    document.querySelector(sel(m.item_id))?.scrollIntoView({ block: "center", behavior: "smooth" });
+    document.querySelector(sel(m.item_id))?.classList.add("current");
   }
   else if (m.type === "language" && m.language) setLanguage(m.language, { notifyWs: false });
   else if (m.type === "watch") showCoach(m);
@@ -1259,8 +1262,8 @@ function openReport() {
   const asked = Object.keys(items).filter((id) => findItem(id)?.type !== "signature");
   const done = asked.filter((id) => ["filled", "not possible"].includes(items[id].status)).length;
   const ev = (r) => (r.evidence || []).map((e) => e.type === "photo"
-      ? `<img src="api/visits/${visitId}/photos/${encodeURIComponent(e.file)}" alt="${esc(e.file)}" title="${esc(e.file)}" data-zoom>`
-      : e.type === "transcript" ? `<div class="r-quote">#${e.segment} “${esc(e.quote)}”${e.translation ? ` <i>→ ${esc(e.translation)}</i>` : ""}</div>`
+      ? `<img src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(e.file)}" alt="${esc(e.file)}" title="${esc(e.file)}" data-zoom>`
+      : e.type === "transcript" ? `<div class="r-quote">#${esc(e.segment)} “${esc(e.quote)}”${e.translation ? ` <i>→ ${esc(e.translation)}</i>` : ""}</div>`
       : e.type === "human" ? `<div class="r-quote">${esc(t("confirmed"))}</div>` : "").join("");
   let rows = "";
   for (const b of schema.blocks) for (const seg of b.segments) {
@@ -1284,9 +1287,9 @@ function openReport() {
     </div><button class="btn btn-ghost btn-icon" id="rX" type="button" aria-label="${esc(t("close"))}">✕</button></div>
     <div class="dialog-body">
       <div class="r-h">${esc(t("summary"))}</div>
-      <div class="r-sum"><span><b>${c.filled || 0}</b>${esc(t("filled"))}</span><span><b>${c["not possible"] || 0}</b>${esc(t("notPossible"))}</span>
-        <span><b>${c.missing || 0}</b>${esc(t("missing"))}</span><span><b class="r-red">${c.conflict || 0}</b>${esc(t("conflicts"))}</span>
-        <span><b class="r-amber">${c["needs human"] || 0}</b>${esc(t("needHuman"))}</span></div>
+      <div class="r-sum"><span><b>${num(c.filled)}</b>${esc(t("filled"))}</span><span><b>${num(c["not possible"])}</b>${esc(t("notPossible"))}</span>
+        <span><b>${num(c.missing)}</b>${esc(t("missing"))}</span><span><b class="r-red">${num(c.conflict)}</b>${esc(t("conflicts"))}</span>
+        <span><b class="r-amber">${num(c["needs human"])}</b>${esc(t("needHuman"))}</span></div>
       <div class="r-h">${esc(t("forPlanner"))}</div>
       <div class="flags">${flags || `<div class="r-note">${esc(t("noWarnings"))}</div>`}</div>
       <div class="r-h">${esc(t("answersHeading"))}</div>
@@ -1300,10 +1303,10 @@ function openReport() {
   $("reportModal").classList.add("open");
   $("rClose").onclick = $("rX").onclick = () => $("reportModal").classList.remove("open");
   $("rPrint").onclick = () => window.print();
-  $("rJson").onclick = () => (location.href = `api/visits/${visitId}/export`);
+  $("rJson").onclick = () => (location.href = `api/visits/${encodeURIComponent(visitId)}/export`);
   $("rPush").onclick = async () => {
     $("rPush").disabled = true;
-    const r = await fetch(`api/visits/${visitId}/push`, { method: "POST" }).then((x) => x.json()).catch(() => null);
+    const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/push`, { method: "POST" }).then((x) => x.json()).catch(() => null);
     $("rPush").disabled = false;
     $("pushResult").innerHTML = !r ? `<p class="r-red">${esc(t("sendFailed"))}</p>`
       : r.sent ? `<p class="r-green">${esc(tf("sentN", { n: r.answers }))}</p>`

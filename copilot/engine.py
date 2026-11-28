@@ -24,10 +24,11 @@ from __future__ import annotations
 import asyncio
 import difflib
 import logging
+import os
 import re
+import secrets
 import time
 import unicodedata
-import uuid
 from dataclasses import dataclass, field
 
 from . import gemini
@@ -38,6 +39,9 @@ log = logging.getLogger("copilot.engine")
 FILLED_MIN_CONF = 0.55
 SLOT_MIN_FIT = 0.5
 WEAK_VALUES = {"not sure", "not visible", "unknown", "other"}
+FLAG_LEVELS = ("high", "medium", "low")  # anything else (e.g. from a model) becomes "medium"
+QUOTE_FUZZY_MIN = 0.85  # share of a quote that must appear verbatim in one segment (STT noise tolerance)
+MAX_PHOTOS_PER_VISIT = int(os.getenv("MAX_PHOTOS_PER_VISIT", "150"))
 
 # ── prompts ───────────────────────────────────────────────────────────────
 
@@ -87,7 +91,7 @@ or say exactly how to fix the shot (closer, more light, open the cover, avoid re
 @dataclass
 class Visit:
     schema: dict
-    id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
+    id: str = field(default_factory=lambda: secrets.token_urlsafe(16))  # 128-bit, unguessable
     created: float = field(default_factory=time.time)
     photos: dict = field(default_factory=dict)        # name -> {"bytes", "source", "analysis"}
     segments: list = field(default_factory=list)      # [{"idx","speaker","text","source"}]
@@ -119,23 +123,33 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", folded.lower())).strip()
 
 
-def find_quote(quote: str, segments: list, hint_idx=None) -> int | None:
-    """Return the index of the segment that really contains `quote` (fuzzy), or None."""
+def ground_quote(quote: str, segments: list, hint_idx=None) -> tuple[int, str] | None:
+    """Find the segment that really contains `quote`: (segment idx, quote to store as evidence), or None.
+
+    An exact (normalised) match keeps the quote. A near match (STT noise) is only accepted when
+    QUOTE_FUZZY_MIN of the quote appears verbatim in one segment, and then the segment's OWN
+    words are stored, so evidence is always what was really said, never a model's rewording."""
     q = _norm(quote)
     if len(q) < 3:
         return None
     ordered = sorted(segments, key=lambda s: 0 if s["idx"] == hint_idx else 1)
     for seg in ordered:
         if q in _norm(seg["text"]):
-            return seg["idx"]
-    for seg in ordered:  # tolerate small STT / paraphrase differences
+            return seg["idx"], quote
+    for seg in ordered:  # tolerate small STT differences
         t = _norm(seg["text"])
         if len(t) >= len(q) * 0.6:
             sm = difflib.SequenceMatcher(None, q, t)
             m = sm.find_longest_match(0, len(q), 0, len(t))
-            if m.size >= max(12, int(len(q) * 0.75)):
-                return seg["idx"]
+            if m.size >= max(12, int(len(q) * QUOTE_FUZZY_MIN)):
+                return seg["idx"], seg["text"].strip()[:300]
     return None
+
+
+def find_quote(quote: str, segments: list, hint_idx=None) -> int | None:
+    """Return the index of the segment that really contains `quote` (see ground_quote), or None."""
+    hit = ground_quote(quote, segments, hint_idx)
+    return hit[0] if hit else None
 
 
 def coerce_value(item: FlatItem, value):
@@ -278,11 +292,12 @@ def _transcript_candidates(visit: Visit, by_id: dict) -> dict:
         val = coerce_value(item, a.get("value"))
         if val is None:
             continue
-        seg = find_quote(a.get("quote", ""), visit.segments, a.get("segment"))
-        if seg is None:  # ungrounded: the quote is not in the conversation
+        hit = ground_quote(a.get("quote", ""), visit.segments, a.get("segment"))
+        if hit is None:  # ungrounded: the quote is not in the conversation
             log.info("dropped ungrounded answer for %s: %r", item.id, a.get("quote"))
             continue
-        ev = {"type": "transcript", "segment": seg, "quote": a.get("quote", "")}
+        seg, quote = hit
+        ev = {"type": "transcript", "segment": seg, "quote": quote}
         if a.get("translation"):
             ev["translation"] = a["translation"]
         out.setdefault(item.id, []).append({
@@ -458,6 +473,7 @@ def compute_flags(visit: Visit, items: list[FlatItem], out: dict) -> list[dict]:
     flags: list[dict] = []
 
     def add(level, text, item=None, source="rule"):
+        level = level if level in FLAG_LEVELS else "medium"  # model output never reaches the UI raw
         key = _norm(text)[:60]
         if any(_norm(f["text"])[:60] == key for f in flags):
             return
@@ -628,6 +644,8 @@ async def run_batch(visit: Visit) -> dict:
 
 
 def add_photo(visit: Visit, name: str, data: bytes, source: str = "upload") -> str:
+    if len(visit.photos) >= MAX_PHOTOS_PER_VISIT:
+        raise ValueError(f"this visit already has {MAX_PHOTOS_PER_VISIT} photos")
     base, n = name, 2
     while name in visit.photos:
         stem, _, ext = base.rpartition(".")
@@ -645,7 +663,9 @@ def correct(visit: Visit, item_id: str, value, note: str = "Corrected by user") 
         visit.overrides.pop(item_id, None)
         visit.log(f'Cleared correction on "{item.label}"')
     else:
-        v = coerce_value(item, value) if item.type in ANSWERABLE else value
+        if item.type not in ANSWERABLE:  # photo / signature items need real evidence, not a typed value
+            raise ValueError(f"{item_id} is a {item.type} item: add a photo or signature instead of a value")
+        v = coerce_value(item, value)
         if v is None:
             raise ValueError(f"{value!r} is not a valid answer for {item_id}")
         visit.overrides[item_id] = {"value": v, "ts": time.time(), "note": note}
@@ -727,9 +747,10 @@ def mark_not_possible(visit: Visit, item_id: str, reason: str, quote: str, trans
         raise KeyError(item_id)
     if not (reason or "").strip():
         raise ValueError("a reason is required")
-    seg = find_quote(quote, visit.segments)
-    if seg is None:
+    hit = ground_quote(quote, visit.segments)
+    if hit is None:
         raise ValueError("quote not found in what was said")
+    seg, quote = hit
     visit.skips[item_id] = {"reason": reason.strip(), "quote": quote, "translation": translation, "segment": seg}
     visit.log(f'Not possible: "{item.label}" ({reason.strip()})')
     return fuse(visit)

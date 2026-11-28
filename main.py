@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import pathlib
+import secrets
 import time
 
 import dotenv
@@ -54,7 +55,7 @@ GEMINI_OPENAI_UPSTREAM = (
 
 import gradbot  # noqa: E402  (env mapping above must run first)
 
-from copilot import engine, gemini  # noqa: E402
+from copilot import engine, gemini, guard  # noqa: E402
 from copilot import schema as schema_mod  # noqa: E402
 
 gradbot.init_logging()
@@ -102,7 +103,9 @@ def _norm_lang(code: str | None) -> str:
 ROOT = pathlib.Path(__file__).parent
 SAMPLE_VISIT = ROOT / "data" / "sample_visit"
 app = fastapi.FastAPI(title="Site Visit Copilot")
+app.add_middleware(guard.Guard)  # size limits, rate limits, optional COPILOT_PASSWORD (see SECURITY.md)
 VISITS: dict[str, engine.Visit] = {}
+MAX_VISITS = int(os.getenv("MAX_VISITS", "200"))  # visits live in memory: keep the most recent ones
 SCHEMA = schema_mod.load()
 _TRANSLATED_SCHEMAS: dict[str, dict] = {}
 _TRANSLATION_CACHE: dict[tuple[str, str], str] = {}
@@ -128,6 +131,9 @@ def _visit(visit_id: str) -> engine.Visit:
 def _new_visit() -> engine.Visit:
     v = engine.Visit(schema=SCHEMA)
     v.blocks_off = engine.default_blocks_off(SCHEMA)  # the project decides which blocks apply
+    in_call = {live.visit.id for live in LIVE.values()}
+    for old in [k for k in VISITS if k not in in_call][: max(0, len(VISITS) - MAX_VISITS + 1)]:
+        VISITS.pop(old, None)  # oldest first; never a visit that is on a live call
     VISITS[v.id] = v
     engine.fuse(v)
     return v
@@ -334,14 +340,22 @@ async def get_photo(visit_id: str, name: str):
 @app.post("/api/visits/{visit_id}/photos")
 async def add_photos(visit_id: str, photos: list[UploadFile] = File(...)):
     v = _visit(visit_id)
-    names = [engine.add_photo(v, f.filename or "photo.jpg", await f.read()) for f in photos]
+    names, rejected = [], []
+    for f in photos:
+        try:
+            names.append(engine.add_photo(v, f.filename or "photo.jpg", await f.read()))
+        except Exception as exc:  # not an image, too big, too many pixels, visit full
+            rejected.append(f.filename)
+            v.log(f"{f.filename}: rejected ({exc})", "error")
+    if not names:
+        raise fastapi.HTTPException(400, f"No photo added: {', '.join(map(str, rejected))}")
 
     async def run():
         await asyncio.gather(*(engine.analyze_photo(v, n) for n in names))
         engine.fuse(v)
         v.log(f"Added {len(names)} photo(s), checklist updated")
     asyncio.create_task(run())
-    return {"added": names}
+    return {"added": names, "rejected": rejected}
 
 
 class Correction(BaseModel):
@@ -466,7 +480,12 @@ async def post_frame(sid: str, body: FrameIn):
     if live is None:
         raise fastapi.HTTPException(404, "No live call")
     raw = body.image.split(",", 1)[-1]
-    live.frame = base64.b64decode(raw)
+    if len(raw) * 3 // 4 > gemini.MAX_IMAGE_BYTES:
+        raise fastapi.HTTPException(413, "Frame too large")
+    try:
+        live.frame = base64.b64decode(raw, validate=True)
+    except ValueError:
+        raise fastapi.HTTPException(400, "Frame is not base64 image data")
     live.frame_ts = time.monotonic()
     live.frame_event.set()
     if body.watch and live.watching and not live.watch_busy:
@@ -836,6 +855,11 @@ async def _on_tool(live: Live, handle, input_handle=None) -> None:
 
 # ── Gemini OpenAI-compat shim (preserves thought_signature for tool calls) ─
 
+# The relay is only for gradbot inside this process: it gets a random per-process token instead of the
+# Gemini key, and the relay swaps in the real key upstream. Without the token it refuses, so the public
+# URL (e.g. the phone tunnel) can't be used to spend the Gemini account.
+_RELAY_TOKEN = secrets.token_urlsafe(32)
+_RELAY_UPSTREAM_KEY = os.getenv("LLM_API_KEY") or GEMINI_API_KEY
 _THOUGHT_SIGS: dict[str, str] = {}
 _THOUGHT_SIG_FALLBACK = "skip_thought_signature_validator"
 
@@ -882,11 +906,10 @@ async def gemini_openai_proxy(request: Request):
     """Transparent OpenAI-compat proxy to Gemini that normalizes streaming
     tool_call chunks (`index`) and preserves/injects `thought_signature` so
     Gemini 3.x tool calling works cleanly with gradbot."""
+    if not secrets.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {_RELAY_TOKEN}".encode()):
+        return Response(content=b'{"error": "forbidden"}', status_code=403, media_type="application/json")
     payload = _inject_thought_signatures(await request.json())
-    auth = request.headers.get("authorization") or (f"Bearer {GEMINI_API_KEY}" if GEMINI_API_KEY else "")
-    headers = {"Content-Type": "application/json"}
-    if auth:
-        headers["Authorization"] = auth
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {_RELAY_UPSTREAM_KEY}"}
     url = f"{GEMINI_OPENAI_UPSTREAM}/chat/completions"
 
     if payload.get("stream"):
@@ -939,7 +962,9 @@ async def ws_call(websocket: fastapi.WebSocket):
     def on_start(msg: dict) -> gradbot.SessionConfig:
         v = VISITS.get(str(msg.get("visit_id"))) or _new_visit()
         lang = _norm_lang(msg.get("language"))
-        live = Live(sid=str(msg.get("sid") or os.urandom(6).hex()), visit=v, websocket=tap,
+        sid = str(msg.get("sid") or "")
+        sid = sid if len(sid) >= 16 else secrets.token_urlsafe(16)  # frames are posted to /api/frames/{sid}
+        live = Live(sid=sid, visit=v, websocket=tap,
                     watching=bool(msg.get("watch")), lang=lang)
         v.language = lang
         LIVE[live.sid] = live
@@ -973,6 +998,7 @@ async def ws_call(websocket: fastapi.WebSocket):
         server = websocket.scope.get("server")
         port = server[1] if server and server[1] else 8420
         run_kwargs["llm_base_url"] = f"http://127.0.0.1:{port}/api/gemini-openai"
+        run_kwargs["llm_api_key"] = _RELAY_TOKEN  # the relay swaps in the real key
     elif upstream:
         run_kwargs["llm_base_url"] = upstream
 

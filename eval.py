@@ -37,17 +37,41 @@ def _eq(a, b) -> bool:
     return str(a).strip().lower() == str(b).strip().lower()
 
 
+def _inside(p: pathlib.Path, root: pathlib.Path) -> bool:
+    """A real file under `root`: no symlinks, no `..` escapes. Case files are sent to Gemini,
+    so a case folder must never be able to point at other files on this machine."""
+    try:
+        return not p.is_symlink() and p.is_file() and p.resolve().is_relative_to(root.resolve())
+    except OSError:
+        return False
+
+
+def _read_case_text(path: pathlib.Path, name: str) -> str:
+    p = path / name
+    if not p.exists():
+        return ""
+    if not _inside(p, path):
+        sys.exit(f"{path.name}: {name} must be a regular file inside the case folder (no symlinks)")
+    return p.read_text()
+
+
 def _photos(path: pathlib.Path) -> list[pathlib.Path]:
-    out = [p for p in sorted((path / "photos").glob("*")) if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")]
+    out = []
+    for p in sorted((path / "photos").glob("*")):
+        if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
+            if not _inside(p, path / "photos"):
+                print(f"  skipped {p.name}: not a regular file inside {path.name}/photos (symlink?)")
+                continue
+            out.append(p)
     listed = path / "photos.txt"
-    if listed.exists():
-        for line in listed.read_text().splitlines():
-            name = line.split("#")[0].strip()
-            if name:
-                p = REONIC_IMAGES / name
-                if not p.exists():
-                    sys.exit(f"{path.name}: photo {name} not found in {REONIC_IMAGES} (unpack Reonic's data first)")
-                out.append(p)
+    for line in _read_case_text(path, "photos.txt").splitlines() if listed.exists() else []:
+        name = line.split("#")[0].strip()
+        if name:
+            p = REONIC_IMAGES / name
+            if not _inside(p, REONIC_IMAGES):
+                sys.exit(f"{path.name}: photo {name} not found in {REONIC_IMAGES} (unpack Reonic's data first; "
+                         "names only, no paths or symlinks)")
+            out.append(p)
     return out
 
 
@@ -57,11 +81,10 @@ async def run_case(path: pathlib.Path) -> dict:
     v.blocks_off = engine.default_blocks_off(s)  # same project scope as the app
     for p in _photos(path):
         engine.add_photo(v, p.name, p.read_bytes())
-    t = path / "transcript.txt"
-    v.segments = engine.parse_transcript(t.read_text() if t.exists() else "")
+    v.segments = engine.parse_transcript(_read_case_text(path, "transcript.txt"))
     await engine.run_batch(v)
 
-    exp = json.loads((path / "expected.json").read_text())
+    exp = json.loads(_read_case_text(path, "expected.json"))
     by_label = {i.label.lower(): i.id for i in v.items}
     got = v.result["items"]
     n = val_n = val_ok = st_n = st_ok = 0

@@ -21,6 +21,9 @@ MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 FAST_MODEL = os.getenv("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite")
 CONCURRENCY = int(os.getenv("GEMINI_CONCURRENCY", "8"))
 MAX_EDGE = int(os.getenv("IMAGE_MAX_EDGE", "1600"))
+MAX_IMAGE_BYTES = int(os.getenv("IMAGE_MAX_BYTES", str(20 * 1024 * 1024)))   # per uploaded file
+MAX_IMAGE_PIXELS = int(os.getenv("IMAGE_MAX_PIXELS", str(60_000_000)))       # 60 MP: bigger than any phone
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS  # Pillow's own decompression-bomb guard, same limit
 
 _sem = asyncio.Semaphore(CONCURRENCY)
 _client = None
@@ -40,8 +43,20 @@ def available() -> bool:
 
 
 def prepare_image(data: bytes, max_edge: int = MAX_EDGE) -> bytes:
-    """Downscale + re-encode as JPEG (also strips EXIF/odd formats like HEIC-as-PNG)."""
-    img = Image.open(io.BytesIO(data))
+    """Downscale + re-encode as JPEG (also strips EXIF/odd formats like HEIC-as-PNG).
+
+    Size and pixel count are checked from the header before anything is decoded, so an
+    oversized upload or a decompression bomb is rejected cheaply (ValueError)."""
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError(f"image larger than {MAX_IMAGE_BYTES // (1024 * 1024)} MB")
+    try:
+        img = Image.open(io.BytesIO(data))
+    except Image.DecompressionBombError as exc:
+        raise ValueError("image has too many pixels") from exc
+    w, h = img.size
+    if w * h > MAX_IMAGE_PIXELS:
+        raise ValueError(f"image has too many pixels ({w}x{h})")
+    img.draft("RGB", (max_edge, max_edge))  # JPEG: decode at reduced size, much less memory
     img = img.convert("RGB")
     img.thumbnail((max_edge, max_edge))
     buf = io.BytesIO()
