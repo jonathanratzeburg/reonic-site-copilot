@@ -1,0 +1,4 @@
+# Reonic's example photos (data/reonic-challenge/.../images), chosen and labelled by hand
+Gemini_Generated_Image_jjtt1yjjtt1yjjtt.jpeg   # meter cabinet on a wooden board: screw-in fuses, old Ferraris meter, a newer meter added
+Gemini_Generated_Image_fyapcnfyapcnfyap.jpeg   # the only photo of the house: blurry, finger in the frame, sun glare
+Gemini_Generated_Image_vytndzvytndzvytn.jpeg   # small instantaneous water heater under a washbasin

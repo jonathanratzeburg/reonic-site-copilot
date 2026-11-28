@@ -1,0 +1,15 @@
+{
+  "about": "The hard case: the homeowners are unsure about almost everything. A good pipeline leaves those questions open (missing or needs a human) instead of guessing, still trusts the meter cabinet photo (wooden board, screw-in fuses: replacement), and asks for a retake of the only, unusable house photo.",
+  "items": {
+    "Desired system size in kWp": {"status": ["missing", "needs human"]},
+    "When should the project be carried out?": {"status": ["missing", "needs human"]},
+    "Is the building listed (heritage protection)?": {"status": ["missing", "needs human"]},
+    "Competing offer received?": {"status": "missing"},
+    "Can scaffolding be put up?": {"status": ["missing", "needs human"]},
+    "Photos of the roof surfaces: Roof surfaces to cover": {"status": ["missing", "needs human"]},
+    "Photos of the meter cabinet": {"photos_include": ["Gemini_Generated_Image_jjtt1yjjtt1yjjtt.jpeg"], "status": "filled"},
+    "Meter cabinet replacement": {"value": "Yes", "status": "filled"},
+    "How is hot water supplied?": {"value": ["Instantaneous water heater"], "status": "filled"}
+  },
+  "flags": ["meter cabinet", "missing photos"]
+}

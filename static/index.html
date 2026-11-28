@@ -59,6 +59,48 @@
   .status { font-size: 11px; padding: 2px 8px; border-radius: 99px; height: fit-content; white-space: nowrap; }
   .s-filled { background: #123a26; color: var(--green); } .s-missing { background: #2a2f33; color: var(--muted); }
   .s-conflict { background: #44181a; color: var(--red); } .s-needs { background: #43310d; color: var(--amber); }
+  .s-np { background: #1b2a3d; color: var(--blue); }
+  .code { font: 10px ui-monospace, Menlo, monospace; color: var(--muted); background: #101315; border: 1px solid var(--line);
+    border-radius: 5px; padding: 1px 5px; margin-left: 6px; cursor: copy; white-space: nowrap; vertical-align: 1px; }
+  .scope { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; align-items: center; }
+  .scope .lbl { font-size: 11px; color: var(--muted); margin-right: 2px; }
+  .scope button { font-size: 12px; padding: 4px 10px; border-radius: 99px; }
+  .scope button.on { border-color: #1f4d36; color: var(--green); }
+  .scope button.off { opacity: .55; }
+  .report .card { width: min(920px, 96vw); max-height: 92dvh; overflow: auto; }
+  .report h2 { margin: 0; font-size: 18px; } .report h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  .report .sum { display: flex; flex-wrap: wrap; gap: 8px; }
+  .report .sum span { background: var(--panel2); border-radius: 9px; padding: 6px 10px; font-size: 12px; } .report .sum b { font-size: 16px; margin-right: 4px; }
+  .report table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .report th, .report td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .report th { color: var(--muted); font-weight: 500; font-size: 11px; }
+  .report td img { width: 46px; height: 34px; object-fit: cover; border-radius: 5px; margin-right: 4px; }
+  .report .q { color: var(--muted); font-size: 11.5px; } .report .q i { color: var(--text); opacity: .75; }
+  .report pre { max-height: 240px; overflow: auto; background: #101315; padding: 10px; border-radius: 8px; font-size: 11px; white-space: pre-wrap; }
+  .report .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; position: sticky; bottom: -18px; background: var(--panel); padding: 10px 0 4px; }
+  @media print { body > *:not(#reportModal) { display: none !important; } #reportModal { position: static; display: block; background: none; }
+    #reportModal .card { width: auto; max-height: none; border: none; } #reportModal .actions { display: none; } }
+  .ev .quote .tr { display: block; color: var(--text); opacity: .75; font-style: italic; }
+  .item.current { border-color: var(--accent); }
+  select.lang { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; font: inherit; }
+  /* phone: camera + call controls stay on top, the checklist scrolls underneath */
+  @media (max-width: 760px) {
+    header { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+    header .chips, header .wide { display: none; }
+    header button { padding: 6px 9px; font-size: 12px; }
+    main { display: block; height: auto; padding: 0 10px 10px; }
+    .left { position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 10px 0 8px; gap: 8px; }
+    .cam { aspect-ratio: auto; height: 30vh; margin: 0 auto; width: 100%; }
+    .controls { gap: 6px; }
+    .controls button, select.lang { padding: 6px 9px; font-size: 13px; }
+    .controls label { font-size: 12px; }
+    .captions { min-height: 0; padding: 7px 10px; font-size: 13px; }
+    .left > .panel:last-child { display: none; }
+    main > section.panel { min-height: 60vh; overflow: visible; }
+    .tabs { flex-wrap: wrap; }
+    .counts { width: 100%; margin-left: 0; gap: 10px; font-size: 11px; padding: 2px 4px 0; }
+    .flag { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  }
   .note { grid-column: 1 / -1; font-size: 12px; color: var(--amber); }
   .ev { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .ev img { width: 54px; height: 40px; object-fit: cover; border-radius: 6px; cursor: zoom-in; border: 1px solid var(--line); }
@@ -84,6 +126,56 @@
   .card textarea { width: 100%; min-height: 160px; background: #101315; color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 10px; font: inherit; }
   .drop { border: 1.5px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); }
   .lightbox img { max-width: 92vw; max-height: 88vh; border-radius: 10px; }
+
+  /* ── full-screen call view: camera fills the screen, questions + conversation on top ── */
+  .callview { position: fixed; inset: 0; z-index: 21; pointer-events: none; display: none; flex-direction: column;
+    justify-content: space-between; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); }
+  .callview > * { pointer-events: auto; }
+  body.incall { overflow: hidden; }
+  body.incall .callview { display: flex; }
+  body.incall header, body.incall .left > :not(.cam) { display: none !important; }
+  body.incall .left { position: static; }
+  body.incall .cam { position: fixed; inset: 0; z-index: 20; border: none; border-radius: 0; aspect-ratio: auto;
+    width: 100vw; height: 100dvh; max-height: none; }
+  body.incall .cam .hint { padding-bottom: 30vh; }
+  body.incall .cam .focus { display: none !important; }
+  body.incall .coach { top: 150px; bottom: auto; left: 12px; right: 12px; }
+  .cv-top { background: linear-gradient(rgba(0,0,0,.78), rgba(0,0,0,.55)); border-radius: 14px; padding: 10px 14px 12px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .cv-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #c9d1d6; }
+  .cv-meta .num { background: var(--accent); color: #1a1400; font-weight: 700; border-radius: 99px; padding: 2px 9px; }
+  .cv-meta .lang { margin-left: auto; opacity: .8; }
+  .cv-label { font-size: 18px; font-weight: 650; margin-top: 6px; line-height: 1.25; }
+  .cv-bar { height: 4px; background: rgba(255,255,255,.15); border-radius: 99px; margin-top: 10px; overflow: hidden; }
+  .cv-bar div { height: 100%; width: 0; background: var(--green); transition: width .4s; }
+  .cv-bottom { display: flex; flex-direction: column; gap: 10px; }
+  .cv-convo { display: flex; flex-direction: column; gap: 6px; max-height: 42dvh; overflow: hidden; justify-content: flex-end;
+    -webkit-mask-image: linear-gradient(transparent, #000 28%); mask-image: linear-gradient(transparent, #000 28%); }
+  .bubble { max-width: 86%; padding: 8px 12px; border-radius: 16px; font-size: 15px; line-height: 1.3;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); animation: pop .18s ease-out; }
+  .bubble.agent { align-self: flex-start; background: rgba(20,24,28,.82); border-bottom-left-radius: 4px; }
+  .bubble.user { align-self: flex-end; background: rgba(245,179,1,.9); color: #1a1400; border-bottom-right-radius: 4px; }
+  .bubble.sys { align-self: center; background: rgba(52,199,123,.18); color: #b8f0d2; font-size: 13px; border: 1px solid rgba(52,199,123,.45); }
+  .bubble.sys.np { background: rgba(77,163,255,.16); color: #cfe5ff; border-color: rgba(77,163,255,.45); }
+  .bubble .q { display: inline-block; font-size: 11px; font-weight: 700; color: var(--accent); margin-right: 6px; }
+  @keyframes pop { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .cv-controls { display: flex; gap: 8px; justify-content: center; }
+  .cv-controls button { background: rgba(20,24,28,.85); border-color: rgba(255,255,255,.18); padding: 11px 16px; border-radius: 99px; }
+  .cv-controls button.live { background: var(--red); border-color: var(--red); }
+  /* the checklist becomes a drawer over the camera */
+  .cv-only { display: none; }
+  body.incall .cv-only { display: inline-block; }
+  body.incall #btnCloseDrawer { margin-left: auto; order: 1; border-radius: 99px; padding: 6px 12px; }
+  body.incall .tabs .counts { order: 2; }
+  body.incall main > section.panel { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; height: 78dvh; min-height: 0;
+    border-radius: 18px 18px 0 0; transform: translateY(105%); box-shadow: 0 -10px 40px rgba(0,0,0,.5); }
+  body.incall.drawer-anim main > section.panel { transition: transform .25s ease; }
+  body.incall.drawer main > section.panel { transform: none; }
+  @media (min-width: 900px) {
+    body.incall main > section.panel { left: auto; top: 0; width: 440px; height: 100dvh; border-radius: 0; transform: translateX(105%); }
+    .callview { padding-left: 24px; padding-right: 24px; }
+    .cv-top, .cv-bottom { max-width: 720px; width: 100%; margin: 0 auto; }
+  }
 </style>
 </head>
 <body>
@@ -91,9 +183,10 @@
   <h1>Site Visit <span>Copilot</span></h1>
   <div class="chips" id="health"></div>
   <div class="spacer"></div>
-  <button id="btnNew">New visit (photos + transcript)</button>
+  <button id="btnNew">New visit<span class="wide"> (photos + transcript)</span></button>
   <button id="btnSample">Load sample</button>
-  <button id="btnExport" disabled>Export JSON</button>
+  <button id="btnReport" disabled>Report</button>
+  <button id="btnExport" disabled>Export<span class="wide"> JSON</span></button>
 </header>
 
 <main>
@@ -101,11 +194,14 @@
     <div class="cam">
       <video id="video" playsinline muted autoplay></video>
       <div class="hint" id="camHint">Start the camera, then start the call.<br>The copilot walks you through what's still missing.</div>
-      <div class="focus" id="focus">Capturing: <b id="focusLabel"></b></div>
+      <div class="focus" id="focus"><span id="focusVerb">Now checking</span>: <b id="focusLabel"></b></div>
       <div class="coach" id="coach"></div>
     </div>
     <div class="controls">
       <button id="btnCam">Start camera</button>
+      <select id="callLang" class="lang" title="Language the agent speaks on the call">
+        <option value="en">English</option><option value="es">Español</option>
+      </select>
       <button id="btnCall" class="primary">Start call</button>
       <button id="btnSnap" disabled>Snap photo</button>
       <label><input type="checkbox" id="watch" checked /> Auto-check camera</label>
@@ -127,12 +223,29 @@
       <button data-tab="photos">Photos</button>
       <button data-tab="transcript">Conversation</button>
       <div class="counts" id="counts"></div>
+      <button class="cv-only" id="btnCloseDrawer" title="Back to the call">✕</button>
     </div>
-    <div class="body" id="tab-checklist"><div class="flags" id="flags"></div><div id="checklist"></div></div>
+    <div class="body" id="tab-checklist"><div class="scope" id="scope"></div><div class="flags" id="flags"></div><div id="checklist"></div></div>
     <div class="body" id="tab-photos" hidden><div class="gallery" id="gallery"></div></div>
     <div class="body" id="tab-transcript" hidden><div class="seglist" id="segments"></div></div>
   </section>
 </main>
+
+<div class="callview" id="callView">
+  <div class="cv-top">
+    <div class="cv-meta"><span class="num" id="cvNum">Starting…</span><span id="cvDone"></span><span class="lang" id="cvLang"></span></div>
+    <div class="cv-label" id="cvLabel">Connecting to your copilot…</div>
+    <div class="cv-bar"><div id="cvBar"></div></div>
+  </div>
+  <div class="cv-bottom">
+    <div class="cv-convo" id="cvConvo"></div>
+    <div class="cv-controls">
+      <button id="cvChecklist">Checklist</button>
+      <button id="cvSnap">Snap</button>
+      <button id="cvEnd" class="live">End call</button>
+    </div>
+  </div>
+</div>
 
 <div class="modal" id="newModal">
   <div class="card">
@@ -140,7 +253,7 @@
     <div class="drop" id="drop">Drop site photos here or <input type="file" id="photoInput" accept="image/*" multiple /></div>
     <div id="photoCount" class="conf"></div>
     <textarea id="transcriptInput" placeholder="Paste the meeting transcript (Speaker: text per line), or attach a .txt"></textarea>
-    <input type="file" id="transcriptFile" accept=".txt,.md" />
+    <input type="file" id="transcriptFile" accept=".txt,.md,.json" />
     <div style="display:flex; gap:8px; justify-content:flex-end">
       <button id="btnEmpty">Start empty (live only)</button>
       <button id="btnCancel">Cancel</button>
@@ -149,6 +262,7 @@
   </div>
 </div>
 <div class="modal lightbox" id="lightbox"><img id="lightImg" /></div>
+<div class="modal report" id="reportModal"><div class="card" id="reportCard"></div></div>
 
 <script src="static/js/opus-encoder.js"></script>
 <script src="static/js/audio-processor.js"></script>
@@ -173,7 +287,7 @@ const fmt = (v) => Array.isArray(v) ? v.join(", ") : (v ?? "");
 
 function adopt(state) {
   visitId = state.id; localStorage.setItem("visitId", visitId); version = -1;
-  $("btnExport").disabled = false; render(state);
+  $("btnExport").disabled = false; $("btnReport").disabled = false; render(state);
 }
 setInterval(async () => {
   if (!visitId) return;
@@ -190,7 +304,8 @@ function renderProgress(p) {
   const pct = p && p.total ? Math.round((p.done / p.total) * 100) : (p?.stage === "done" ? 100 : 0);
   $("progressBar").style.width = (p?.stage === "photos" ? pct : 0) + "%";
 }
-function statusClass(s) { return s === "needs human" ? "s-needs" : "s-" + s; }
+function statusClass(s) { return s === "needs human" ? "s-needs" : s === "not possible" ? "s-np" : "s-" + s; }
+let currentItem = null;  // the item the agent is asking about right now
 
 function render(s) {
   const prev = visit?.result?.items || {};
@@ -198,10 +313,12 @@ function render(s) {
   renderProgress(s.progress);
   const c = s.counts || {};
   $("counts").innerHTML = `<span><b>${c.filled || 0}</b> filled</span><span><b>${c.missing || 0}</b> missing</span>` +
-    `<span><b style="color:var(--red)">${c.conflict || 0}</b> conflicts</span><span><b style="color:var(--amber)">${c["needs human"] || 0}</b> need you</span>`;
+    `<span><b style="color:var(--red)">${c.conflict || 0}</b> conflicts</span><span><b style="color:var(--amber)">${c["needs human"] || 0}</b> need you</span>` +
+    (c["not possible"] ? `<span><b style="color:var(--blue)">${c["not possible"]}</b> not possible</span>` : "");
   $("flags").innerHTML = (s.result.flags || []).map((f) =>
     `<div class="flag ${f.level}" data-item="${esc(f.item_id || "")}">${esc(f.text)}<small>${esc(f.source || "")}</small></div>`).join("");
   const items = s.result.items || {};
+  renderScope(s);
   let html = "";
   for (const b of schema.blocks) for (const seg of b.segments) {
     const rows = seg.items.filter((i) => items[i.id]);
@@ -215,8 +332,18 @@ function render(s) {
   for (const [id, r] of Object.entries(items)) {
     const before = prev[id];
     if (before && (JSON.stringify(before.value) !== JSON.stringify(r.value) || before.status !== r.status)) flash(id);
+    // during a call, every answer that lands in the checklist shows up in the conversation
+    if (callLive && before && before.status !== r.status && (r.status === "filled" || r.status === "not possible")) {
+      const it = findItem(id), label = (it?.label || id).replace(/^Photo: /, "Photo of ");
+      if (r.status === "filled") sysBubble(`✓ ${label}: ${it?.type === "image" ? "photo saved" : fmt(r.value)}`);
+      else sysBubble(`${label}: not possible (${(r.note || "").replace(/^Not possible on site: /, "")})`, true);
+    }
   }
+  const asked = Object.keys(items).filter((id) => findItem(id)?.type !== "signature");  // same count as "Question n of N"
+  const answered = asked.filter((id) => ["filled", "not possible"].includes(items[id].status)).length;
+  $("cvChecklist").textContent = `Checklist ${answered}/${asked.length}`;
   if (editing) document.querySelector(`.item[data-id="${editing}"]`)?.classList.add("editing");
+  if (currentItem && callLive) document.querySelector(`.item[data-id="${currentItem}"]`)?.classList.add("current");
   $("gallery").innerHTML = s.photos.map((p) => {
     const bad = p.quality && p.quality.usable === false;
     return `<figure><img src="api/visits/${visitId}/photos/${encodeURIComponent(p.name)}" data-zoom />` +
@@ -235,20 +362,38 @@ function itemHtml(it, r) {
   let ev = "";
   for (const e of r.evidence || []) {
     if (e.type === "photo") ev += `<img title="${esc(e.detail || e.file)}" src="api/visits/${visitId}/photos/${encodeURIComponent(e.file)}" data-zoom />`;
-    else if (e.type === "transcript") ev += `<span class="quote" data-seg="${e.segment}">#${e.segment} “${esc(e.quote)}”</span>`;
+    else if (e.type === "transcript") ev += `<span class="quote" data-seg="${e.segment}">#${e.segment} “${esc(e.quote)}”` +
+      `${e.translation ? `<span class="tr">→ ${esc(e.translation)}</span>` : ""}</span>`;
     else if (e.type === "human") ev += `<span class="human">✓ confirmed by you</span>`;
   }
-  const val = it.type === "image" ? (empty ? "No photo yet" : `${r.value.length} photo(s)`) : (empty ? "Not answered" : esc(fmt(r.value)));
+  const np = r.status === "not possible";
+  const val = np ? esc((r.note || "").replace(/^Not possible on site: /, "")) || "Not possible on site"
+    : it.type === "image" ? (empty ? "No photo yet" : `${r.value.length} photo(s)`) : (empty ? "Not answered" : esc(fmt(r.value)));
   return `<div class="item" data-id="${it.id}">
-    <div class="label">${esc(it.label)}</div>
+    <div class="label">${esc(it.label)}${codeTag(it)}</div>
     <span class="status ${statusClass(r.status)}">${esc(r.status)}</span>
     <div class="value ${empty ? "empty" : ""}">${val} ${r.confidence ? `<span class="conf">· ${Math.round(r.confidence * 100)}%</span>` : ""}
       ${it.type !== "image" && it.type !== "signature" ? `<button class="linkbtn" data-edit="${it.id}">edit</button>` : ""}
       ${it.type === "image" ? `<button class="linkbtn" data-upload="${it.id}">add photo</button>` : ""}</div>
-    ${r.note ? `<div class="note">${esc(r.note)}</div>` : ""}
+    ${r.note && !np ? `<div class="note">${esc(r.note)}</div>` : ""}
     ${ev ? `<div class="ev">${ev}</div>` : ""}
     <div class="edit">${editorHtml(it, r)}</div>
   </div>`;
+}
+
+// every question carries its code in Reonic's checklist: that's where the answer is written back
+const codeTag = (it) => it.code ? `<span class="code" data-code="${esc(it.code + (it.part ? "/" + it.part : ""))}" ` +
+  `title="Reonic code: ${esc(it.code)}${it.part ? " / slot " + esc(it.part) : ""} (tap to copy)">#${esc(it.code.slice(0, 8))}</span>` : "";
+
+// which checklist blocks this project needs: decided by the project, not asked on the call
+function renderScope(s) {
+  const titles = schema.blocks.map((b) => b.title), off = new Set(s.blocks_off || []);
+  $("scope").innerHTML = `<span class="lbl">This project:</span>` + schema.blocks.map((b) => {
+    const dup = titles.filter((t) => t === b.title).length > 1;
+    const name = (dup ? `${b.title.replace(/^Step \d+ - /, "")} · ${b.segments[0]?.title || ""}` : b.title);
+    const on = !off.has(b.id);
+    return `<button class="${on ? "on" : "off"}" data-scope="${esc(b.id)}" data-on="${on ? 0 : 1}">${on ? "✓" : "+"} ${esc(name)}</button>`;
+  }).join("");
 }
 
 function editorHtml(it, r) {
@@ -270,6 +415,14 @@ document.addEventListener("click", async (ev) => {
   const t = ev.target;
   if (t.dataset.zoom !== undefined) { $("lightImg").src = t.src; $("lightbox").classList.add("open"); return; }
   if (t.closest("#lightbox")) { $("lightbox").classList.remove("open"); return; }
+  if (t.dataset.code) { navigator.clipboard?.writeText(t.dataset.code); t.textContent = "copied"; setTimeout(() => render(visit), 900); return; }
+  if (t.dataset.scope) {
+    const r = await fetch(`api/visits/${visitId}/scope`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ block_id: t.dataset.scope, on: t.dataset.on === "1" }) });
+    if (r.ok) render(await r.json());
+    return;
+  }
+  if (t.closest("#reportModal") && !t.closest(".card")) { $("reportModal").classList.remove("open"); return; }
   if (t.dataset.seg !== undefined) { switchTab("transcript"); $("seg-" + t.dataset.seg)?.scrollIntoView({ block: "center" }); return; }
   const flag = t.closest(".flag");
   if (flag?.dataset.item) { document.querySelector(`.item[data-id="${flag.dataset.item}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); flash(flag.dataset.item); return; }
@@ -295,6 +448,60 @@ function switchTab(name) {
 }
 $("tabs").addEventListener("click", (e) => { if (e.target.dataset.tab) switchTab(e.target.dataset.tab); });
 $("btnExport").onclick = () => (location.href = `api/visits/${visitId}/export`);
+$("btnReport").onclick = () => openReport();
+
+// ── end-of-visit report: what's done, why things aren't, warnings, and the hand-off to Reonic ──
+function openReport() {
+  const s = visit, items = s.result.items || {}, c = s.counts || {};
+  const asked = Object.keys(items).filter((id) => findItem(id)?.type !== "signature");
+  const done = asked.filter((id) => ["filled", "not possible"].includes(items[id].status)).length;
+  const ev = (r) => (r.evidence || []).map((e) => e.type === "photo"
+      ? `<img src="api/visits/${visitId}/photos/${encodeURIComponent(e.file)}" title="${esc(e.file)}">`
+      : e.type === "transcript" ? `<div class="q">#${e.segment} “${esc(e.quote)}”${e.translation ? ` <i>→ ${esc(e.translation)}</i>` : ""}</div>`
+      : e.type === "human" ? `<div class="q">confirmed by user</div>` : "").join("");
+  let rows = "";
+  for (const b of schema.blocks) for (const seg of b.segments) {
+    const its = seg.items.filter((i) => items[i.id] && i.type !== "signature");
+    if (!its.length) continue;
+    rows += `<tr><td colspan="4" style="padding-top:12px"><b>${esc(seg.title)}</b></td></tr>`;
+    for (const it of its) {
+      const r = items[it.id], empty = r.value == null || r.value === "" || (Array.isArray(r.value) && !r.value.length);
+      const val = r.status === "not possible" ? `<span style="color:var(--blue)">Not possible: ${esc((r.note || "").replace(/^Not possible on site: /, ""))}</span>`
+        : it.type === "image" ? (empty ? "—" : `${r.value.length} photo(s)`) : (empty ? "—" : esc(fmt(r.value)));
+      rows += `<tr><td>${esc(it.label)}${codeTag(it)}</td><td>${val}${r.note && r.status !== "not possible" ? `<div class="q" style="color:var(--amber)">${esc(r.note)}</div>` : ""}</td>` +
+        `<td><span class="status ${statusClass(r.status)}">${esc(r.status)}</span></td><td>${ev(r)}</td></tr>`;
+    }
+  }
+  $("reportCard").innerHTML = `
+    <h2>Site visit report</h2>
+    <div class="conf">${new Date().toLocaleString()} · ${done} of ${asked.length} questions done · checklist ${esc(schema.title || "")}</div>
+    <h4>Summary</h4>
+    <div class="sum"><span><b>${c.filled || 0}</b>filled</span><span><b>${c["not possible"] || 0}</b>not possible</span>
+      <span><b>${c.missing || 0}</b>missing</span><span><b style="color:var(--red)">${c.conflict || 0}</b>conflicts</span>
+      <span><b style="color:var(--amber)">${c["needs human"] || 0}</b>need a human</span></div>
+    <h4>For the planner</h4>
+    <div class="flags">${(s.result.flags || []).map((f) => `<div class="flag ${f.level}">${esc(f.text)}</div>`).join("") || `<div class="conf">No warnings.</div>`}</div>
+    <h4>Answers (code = Reonic checklist id)</h4>
+    <table><tr><th>Question</th><th>Answer</th><th>Status</th><th>Evidence</th></tr>${rows}</table>
+    <div id="pushResult"></div>
+    <div class="actions"><button id="rClose">Close</button><button id="rPrint">Print / PDF</button>
+      <button id="rJson">Download JSON</button><button id="rPush" class="primary">Send to Reonic</button></div>`;
+  $("reportModal").classList.add("open");
+  $("rClose").onclick = () => $("reportModal").classList.remove("open");
+  $("rPrint").onclick = () => window.print();
+  $("rJson").onclick = () => (location.href = `api/visits/${visitId}/export`);
+  $("rPush").onclick = async () => {
+    $("rPush").disabled = true;
+    const r = await fetch(`api/visits/${visitId}/push`, { method: "POST" }).then((x) => x.json()).catch(() => null);
+    $("rPush").disabled = false;
+    if (!r) { $("pushResult").innerHTML = `<p class="conf" style="color:var(--red)">Sending failed.</p>`; return; }
+    $("pushResult").innerHTML = r.sent ? `<p style="color:var(--green)">Sent ${r.answers} answers to Reonic.</p>`
+      : r.target ? `<p style="color:var(--red)">Reonic answered ${r.status}.</p>`
+      : `<h4>Ready for Reonic: ${r.answers} answers</h4><p class="conf">Demo mode (no REONIC_WEBHOOK_URL set). This is the payload, keyed by Reonic's item and part ids:</p>` +
+        `<pre>${esc(JSON.stringify(r.payload, null, 2))}</pre>`;
+    $("pushResult").scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+}
 $("btnSample").onclick = async () => adopt(await fetch("api/visits/sample", { method: "POST" }).then((r) => r.json()));
 
 function pickPhotos() {
@@ -332,7 +539,7 @@ async function openCam(deviceId) {
   camStream?.getTracks().forEach((t) => t.stop()); camStream = stream; $("video").srcObject = stream;
   await new Promise((ok) => ($("video").onloadedmetadata = ok));
 }
-$("btnCam").onclick = async () => {
+async function startCamera() {
   try {
     await openCam(localStorage.getItem("cam") || undefined).catch(() => openCam());
     camOn = true; $("camHint").style.display = "none"; $("btnSnap").disabled = false; $("btnCam").textContent = "Camera on";
@@ -340,7 +547,8 @@ $("btnCam").onclick = async () => {
     $("camSelect").innerHTML = cams.map((c, i) => `<option value="${c.deviceId}">${esc(c.label || "Camera " + (i + 1))}</option>`).join("");
     $("camSelect").hidden = cams.length < 2;
   } catch (e) { console.error(e); $("camHint").textContent = "Camera blocked: allow camera access (needs localhost or HTTPS)."; }
-};
+}
+$("btnCam").onclick = startCamera;
 $("camSelect").onchange = async (e) => { await openCam(e.target.value); localStorage.setItem("cam", e.target.value); };
 
 function grabFrame(maxEdge = 1280) {
@@ -377,6 +585,8 @@ $("btnCall").onclick = () => (callLive ? endCall() : startCall());
 async function startCall() {
   $("btnCall").disabled = true;
   try {
+    if (!camOn) await startCamera();  // one tap: camera + call, full screen
+    enterCallView();
     const audioConfig = await fetch("api/audio-config").then((r) => r.json());
     player = new SyncedAudioPlayer({
       basePath: "static/js", sampleRate: 24000, pcmOutput: audioConfig.pcm || false, echoCancellation: true,
@@ -388,7 +598,8 @@ async function startCall() {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     ws = new WebSocket(`${proto}//${location.host}${location.pathname.replace(/\/$/, "")}/ws/call`);
     ws.onopen = () => {
-      ws.send(JSON.stringify({ type: "start", sid: SID, visit_id: visitId, watch: $("watch").checked }));
+      ws.send(JSON.stringify({ type: "start", sid: SID, visit_id: visitId, watch: $("watch").checked, language: $("callLang").value }));
+      $("callLang").disabled = true;
       isRecording = true; callLive = true;
       $("btnCall").textContent = "End call"; $("btnCall").classList.add("live"); $("btnCall").classList.remove("primary");
     };
@@ -401,17 +612,83 @@ function endCall() {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "stop" }));
   isRecording = false; callLive = false; ws?.close(); ws = null; player?.stop(); player = null;
   $("btnCall").textContent = "Start call"; $("btnCall").classList.remove("live"); $("btnCall").classList.add("primary");
-  $("focus").style.display = "none";
+  $("focus").style.display = "none"; $("callLang").disabled = false; currentItem = null;
+  document.querySelectorAll(".item.current").forEach((el) => el.classList.remove("current"));
+  const wasInCall = document.body.classList.contains("incall");
+  exitCallView();
+  if (wasInCall && callAnswers > 0) openReport();  // end of the visit: show what was collected
+  callAnswers = 0;
 }
+
+// ── full-screen call view ───────────────────────────────────────────────
+let convo = [], pendingQ = null, wakeLock = null;
+function enterCallView() {
+  convo.forEach((b) => b.el.remove()); convo = []; pendingQ = null;
+  document.body.classList.add("incall");
+  $("cvLang").textContent = $("callLang").selectedOptions[0].textContent;
+  $("cvNum").textContent = "Starting…"; $("cvDone").textContent = ""; $("cvBar").style.width = "0";
+  $("cvLabel").textContent = "Connecting to your copilot…";
+  navigator.wakeLock?.request("screen").then((l) => (wakeLock = l)).catch(() => {});  // keep the phone awake
+}
+function exitCallView() {
+  document.body.classList.remove("incall", "drawer", "drawer-anim");
+  wakeLock?.release?.(); wakeLock = null;
+}
+function bubble(key, who, q) {
+  let b = convo.find((x) => x.key === key);
+  if (!b) {
+    const el = document.createElement("div"); el.className = "bubble " + who;
+    if (q) { const s = document.createElement("span"); s.className = "q"; s.textContent = q; el.appendChild(s); }
+    const t = document.createElement("span"); el.appendChild(t);
+    b = { key, el, t }; convo.push(b); $("cvConvo").appendChild(el);
+    while (convo.length > 8) convo.shift().el.remove();
+  }
+  return b;
+}
+let callAnswers = 0;  // answers saved during this call: the report opens when the call ends
+function sysBubble(text, np) {
+  callAnswers += 1;
+  const b = bubble("s" + Date.now() + Math.random(), "sys" + (np ? " np" : ""));
+  b.t.textContent = text;
+}
+function convoLine({ text, turnIdx, isUser }) {
+  const who = isUser ? "user" : "agent", key = who + turnIdx;
+  const isNew = !convo.some((x) => x.key === key);
+  const b = bubble(key, who, !isUser && isNew ? pendingQ : null);  // the agent turn that asks question N gets "QN"
+  if (!isUser && isNew) pendingQ = null;
+  b.t.textContent += text + " ";
+}
+function showQuestion(m) {
+  if (m.n) {
+    $("cvNum").textContent = `Question ${m.n} of ${m.total}`;
+    $("cvDone").textContent = `${m.done} done`;
+    $("cvBar").style.width = Math.round((m.done / Math.max(1, m.total)) * 100) + "%";
+    pendingQ = `Q${m.n}`;
+  }
+  $("cvLabel").textContent = (m.kind === "image" ? "Show me: " : "") + m.label.replace(/^Photo: /, "");
+}
+$("cvChecklist").onclick = () => document.body.classList.add("drawer-anim", "drawer");  // ✕ in the drawer closes it
+$("btnCloseDrawer").onclick = () => document.body.classList.remove("drawer");
+$("cvSnap").onclick = () => $("btnSnap").onclick();
+$("cvEnd").onclick = () => endCall();
+$("callLang").value = localStorage.getItem("callLang") || "en";
+$("callLang").onchange = () => localStorage.setItem("callLang", $("callLang").value);
 function onCustom(m) {
   if (m.type === "capture") sendFrame(false);
-  else if (m.type === "focus") { $("focusLabel").textContent = m.label; $("focus").style.display = "block"; flash(m.item_id);
-    document.querySelector(`.item[data-id="${m.item_id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); }
+  else if (m.type === "focus") {
+    currentItem = m.item_id; showQuestion(m);
+    $("focusVerb").textContent = m.kind === "image" ? "Show me" : "Now checking";
+    $("focusLabel").textContent = m.label.replace(/^Photo: /, ""); $("focus").style.display = "block";
+    document.querySelectorAll(".item.current").forEach((el) => el.classList.remove("current"));
+    const el = document.querySelector(`.item[data-id="${m.item_id}"]`);
+    el?.classList.add("current"); el?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
   else if (m.type === "watch") showCoach(m);
   else if (m.type === "error") console.error(m);
 }
 let curA = null, curU = null;
 function showLine({ text, turnIdx, isUser }) {
+  if (callLive) convoLine({ text, turnIdx, isUser });
   const el = isUser ? $("userLine") : $("agentLine");
   if (isUser ? curU !== turnIdx : curA !== turnIdx) { el.textContent = ""; if (isUser) curU = turnIdx; else curA = turnIdx; }
   el.textContent += text + " ";

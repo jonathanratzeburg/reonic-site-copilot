@@ -1,0 +1,29 @@
+Consultant: Hello Mr. Kaya, nice to meet you. Is this a good time?
+Tenant: Yes, sure, come in. The landlord said it's fine that you look at everything.
+Consultant: Ah, so you rent the house?
+Tenant: Yes, we rent it. The landlord lives in Hamburg, he agreed to the solar project, I can forward you his email.
+Consultant: Good, we will need his written consent. How big should the system be?
+Tenant: As much as possible. Put panels on every bit of roof you can.
+Consultant: Would you like smart energy management?
+Tenant: No, keep it simple, I don't want another app.
+Consultant: When should it be installed?
+Tenant: In two or three months would be great.
+Consultant: Did you get other offers already?
+Tenant: Yes, we already have an offer from another installer, but it was very expensive.
+Consultant: Understood. Is the building listed?
+Tenant: No, it's from the seventies, nothing special.
+Consultant: Could scaffolding go up on all sides?
+Tenant: No. The passage on the side is way too narrow, and the neighbours won't let anyone into their garden.
+Consultant: That's important for us. What about the roof of the annex at the back, the grey corrugated one?
+Tenant: That's the old workshop roof, those grey wavy sheets have been there forever.
+Consultant: How do you get hot water?
+Tenant: The gas boiler in the kitchen cupboard makes the hot water directly. We have no hot water tank anywhere.
+Consultant: Any solar thermal collectors?
+Tenant: No, no solar thermal.
+Consultant: The meter cabinet looks new.
+Tenant: Yes, the landlord had the meter cabinet renewed in 2021, so it doesn't need replacing.
+Consultant: And where could the heat pump stand outside?
+Tenant: Only in the side passage, next to the bins.
+Consultant: How far is it from there to the neighbour's house?
+Tenant: The neighbour's house is maybe three, four metres from that wall. It's tight.
+Consultant: Okay. I'll take my photos and check the house connection box too.

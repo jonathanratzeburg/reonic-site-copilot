@@ -1,0 +1,8 @@
+# Reonic's example photos (data/reonic-challenge/.../images), chosen and labelled by hand
+Gemini_Generated_Image_299wuk299wuk299w.jpeg   # old meter cabinet, open: Ferraris meter, screw fuses
+Gemini_Generated_Image_a7y88la7y88la7y8.jpeg   # Ferraris meter close-up next to ceramic screw fuses
+Gemini_Generated_Image_6rqpx36rqpx36rqp.jpeg   # front of the house, pitched concrete-tile roof
+Gemini_Generated_Image_ud0zlwud0zlwud0z.jpeg   # roof tiles close-up: Frankfurt pan tiles (concrete, double wave)
+Gemini_Generated_Image_xue694xue694xue6.jpeg   # basement: wall-hung gas boiler with a hot water storage tank
+Gemini_Generated_Image_qodve7qodve7qodv.jpeg   # side garden along the fence: heat pump location outdoors
+Gemini_Generated_Image_fyapcnfyapcnfyap.jpeg   # bad shot: blurry, finger in the frame, sun glare

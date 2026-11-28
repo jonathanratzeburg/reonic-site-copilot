@@ -1,0 +1,25 @@
+Consultant: Good afternoon, Mr. Hoffmann. What a beautiful house.
+Homeowner: Thank you. It's from 1780, and yes, it's a listed building, the monument office is very strict.
+Consultant: Then we'll need their permit before we plan anything on the roof. How big should the PV system be?
+Homeowner: Five to seven kilowatt peak is enough for the two of us.
+Consultant: Would you like smart energy management?
+Homeowner: Yes, I like to see what the house is doing.
+Consultant: When should the project happen?
+Homeowner: No rush. Sometime within the next year, once the permit is through.
+Consultant: Have you received other offers?
+Homeowner: No, no other offers.
+Consultant: You own the house and live here?
+Homeowner: Yes, we own it and it's our home.
+Consultant: Can we put scaffolding up in the street and the yard?
+Homeowner: Yes, the town allows scaffolding, we had it for the facade two years ago.
+Consultant: The roof is covered with beaver tails, right?
+Homeowner: Yes, old beaver tail tiles, re-laid in 2005.
+Consultant: There are two collectors on the roof.
+Homeowner: Yes, we have a solar thermal system, two collectors, they heat the water in summer.
+Consultant: And the rest of the year?
+Homeowner: The oil boiler in the cellar heats a storage tank for the hot water.
+Consultant: The meter cabinet?
+Homeowner: The electrician replaced the meter cabinet two years ago, it's brand new.
+Consultant: Where could the heat pump go outside?
+Homeowner: In the back yard. The next building is about thirty metres away, behind the barn.
+Consultant: Great, I'll take the photos now. The cellar is quite dark, I'll try with the flash.

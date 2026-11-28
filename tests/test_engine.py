@@ -143,6 +143,58 @@ def test_export_format(visit):
     assert all("level" in f and "text" in f for f in out["flags"])
 
 
+def test_reonic_conditions_and_parts():
+    """Reonic's format: options are parts with ids, an Image item has one slot per part, and
+    conditionalAction (partFilled) hides an element until the condition holds."""
+    raw = {"type": "h360Offer", "blocks": [{"name": "HP", "segments": [{"name": "HP: Basics", "items": [
+        {"id": "st", "type": "Radio", "title": "Is there a solar thermal system?", "required": True,
+         "parts": [{"id": "st-yes", "text": "Yes"}, {"id": "st-no", "text": "No"}]},
+        {"id": "st-photos", "type": "Image", "title": "Photos of the solar thermal system",
+         "conditionalAction": {"action": "show", "condition": {"type": "partFilled", "itemId": "st",
+                                                                "partId": "st-yes", "filled": True}},
+         "parts": [{"id": "out", "title": "Outside", "required": True}, {"id": "in", "title": "Storage", "required": False}]},
+        {"id": "plan", "type": "PlannedLayout", "title": "Planned layout"}]}]}]}
+    flat = schema.flatten(schema.normalize(raw))
+    radio, out, inside, plan = flat
+    assert radio.part_ids == {"Yes": "st-yes", "No": "st-no"} and radio.required
+    assert (out.code, out.part, out.required) == ("st-photos", "out", True) and inside.part == "in"
+    assert plan.type == "description"  # display-only, not a question
+    assert not schema.visible(out, {})                 # hidden until answered
+    assert schema.visible(out, {"st": "Yes"})
+    assert not schema.visible(out, {"st": "No"})
+
+
+def _mini_visit():
+    raw = {"blocks": [{"name": "HP", "segments": [{"name": "HP: Basics", "items": [
+        {"id": "listed", "type": "Radio", "title": "Is the building listed (heritage protection)?",
+         "parts": [{"id": "l-y", "text": "Yes"}, {"id": "l-n", "text": "No"}]},
+        {"id": "st", "type": "Radio", "title": "Is there a solar thermal system?",
+         "parts": [{"id": "y", "text": "Yes"}, {"id": "n", "text": "No"}]},
+        {"id": "st-photos", "type": "Image", "title": "Photos of the solar thermal system",
+         "parts": [{"id": "p", "title": "Solar thermal system", "required": True}]}]}]}]}
+    return engine.Visit(schema=schema.normalize(raw))
+
+
+def test_no_photos_asked_of_something_that_isnt_there():
+    v = _mini_visit()
+    assert "st-photos.p" in engine.fuse(v)["items"]          # unanswered: the slot is open
+    v.overrides["st"] = {"value": "No"}
+    assert "st-photos.p" not in engine.fuse(v)["items"]      # "no solar thermal system": no photos of it
+    v.overrides["st"] = {"value": "Yes"}
+    assert "st-photos.p" in engine.fuse(v)["items"]
+
+
+def test_one_flag_per_topic():
+    """The rule says "Listed building", the photo "monument protection": the planner sees it once."""
+    v = _mini_visit()
+    engine.add_photo(v, "house.jpg", _jpeg())
+    v.photos["house.jpg"]["analysis"] = {"risks": [
+        {"level": "high", "text": "Historic timber frame: likely under monument protection."}]}
+    v.overrides["listed"] = {"value": "Yes"}
+    texts = [f["text"] for f in engine.fuse(v)["flags"]]
+    assert sum("listed" in t.lower() or "monument" in t.lower() for t in texts) == 1
+
+
 def test_schema_adapter_handles_reonic_like_json():
     raw = {"title": "Reonic", "blocks": [{"title": "PV", "segments": [{"title": "PV: Meter cabinet", "items": [
         {"title": "Meter cabinet replacement needed?", "type": "Radio", "options": [{"label": "yes"}, {"label": "no"}]},

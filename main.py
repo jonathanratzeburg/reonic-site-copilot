@@ -35,6 +35,7 @@ log = logging.getLogger("copilot")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
 GRADIUM_VOICE_ID = os.getenv("GRADIUM_VOICE_ID", "KUpE0JVhjiIzp1Fk")
+GRADIUM_VOICE_ID_ES = os.getenv("GRADIUM_VOICE_ID_ES", "k2B3TJiffePxjeBn")  # "María", Colombian Spanish
 GRADBOT_FLUSH_S = float(os.getenv("GRADBOT_FLUSH_S", "0.3"))
 SILENCE_REENGAGE_S = float(os.getenv("SILENCE_REENGAGE_S", "7"))
 
@@ -54,11 +55,27 @@ from copilot import schema as schema_mod  # noqa: E402
 gradbot.init_logging()
 GRADBOT_CFG = gradbot.config.from_env()
 
+# Languages the agent can SPEAK on a call. The app, the checklist and every stored
+# value stay in English; quotes keep the speaker's own words plus a translation.
+CALL_LANGUAGES = {
+    "en": {"name": "English", "lang": gradbot.Lang.En, "voice": GRADIUM_VOICE_ID},
+    "es": {"name": "Spanish", "lang": gradbot.Lang.Es, "voice": GRADIUM_VOICE_ID_ES},
+}
+
 ROOT = pathlib.Path(__file__).parent
 SAMPLE_VISIT = ROOT / "data" / "sample_visit"
 app = fastapi.FastAPI(title="Site Visit Copilot")
 VISITS: dict[str, engine.Visit] = {}
 SCHEMA = schema_mod.load()
+
+
+@app.middleware("http")
+async def _no_stale_page(request: fastapi.Request, call_next):
+    """Phones cache the page hard; make them re-check it so a reload always gets the latest UI."""
+    resp = await call_next(request)
+    if request.url.path in ("/", "/index.html"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 def _visit(visit_id: str) -> engine.Visit:
@@ -70,6 +87,7 @@ def _visit(visit_id: str) -> engine.Visit:
 
 def _new_visit() -> engine.Visit:
     v = engine.Visit(schema=SCHEMA)
+    v.blocks_off = engine.default_blocks_off(SCHEMA)  # the project decides which blocks apply
     VISITS[v.id] = v
     engine.fuse(v)
     return v
@@ -85,6 +103,8 @@ def _state(v: engine.Visit) -> dict:
                    for n, p in v.photos.items()],
         "segments": v.segments[-400:],
         "events": v.events[-60:],
+        "blocks_off": sorted(v.blocks_off),
+        "codes": {i.id: {"code": i.code, "part": i.part} for i in v.items if i.id in v.result["items"]},
     }
 
 
@@ -130,13 +150,21 @@ async def empty_visit():
 
 @app.post("/api/visits/sample")
 async def sample_visit():
-    """Load data/sample_visit/ (drop Reonic's photos + a transcript there)."""
+    """Load data/sample_visit/ (your own photos + transcript), else Reonic's challenge data:
+    transcript-1 and the first photos (they aren't from the same visit, so expect conflicts)."""
     v = _new_visit()
+    reonic = ROOT / "data" / "reonic-challenge" / "data_reonic_big_hack"
     if SAMPLE_VISIT.exists():
-        for p in sorted(SAMPLE_VISIT.iterdir()):
+        files = sorted(SAMPLE_VISIT.iterdir())
+    elif reonic.exists():
+        files = [reonic / "transcript-1.json"] + sorted((reonic / "images").iterdir())[:10]
+    else:
+        files = []
+    if files:
+        for p in files:
             if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
                 engine.add_photo(v, p.name, p.read_bytes())
-            elif p.suffix.lower() in (".txt", ".md"):
+            elif p.suffix.lower() in (".txt", ".md", ".json"):
                 v.segments += engine.parse_transcript(p.read_text(), start=len(v.segments))
     v.log(f"Sample visit: {len(v.photos)} photos, {len(v.segments)} segments")
     if v.photos or v.segments:
@@ -189,11 +217,45 @@ async def correct_item(visit_id: str, item_id: str, body: Correction):
     return _state(v)
 
 
+class Scope(BaseModel):
+    block_id: str
+    on: bool
+
+
+@app.post("/api/visits/{visit_id}/scope")
+async def set_scope(visit_id: str, body: Scope):
+    """Which checklist blocks this project needs (PV, heat pump, grid registration…)."""
+    v = _visit(visit_id)
+    if body.block_id not in {b["id"] for b in v.schema["blocks"]}:
+        raise fastapi.HTTPException(400, "Unknown block")
+    (v.blocks_off.discard if body.on else v.blocks_off.add)(body.block_id)
+    engine.fuse(v)
+    return _state(v)
+
+
 @app.get("/api/visits/{visit_id}/export")
 async def export_visit(visit_id: str):
     v = _visit(visit_id)
     return JSONResponse(engine.export(v), headers={
         "Content-Disposition": f'attachment; filename="checklist-{v.id}.json"'})
+
+
+REONIC_WEBHOOK_URL = os.getenv("REONIC_WEBHOOK_URL", "")
+
+
+@app.post("/api/visits/{visit_id}/push")
+async def push_to_reonic(visit_id: str):
+    """Send the answers, keyed by Reonic's own item/part ids, to Reonic. Without a
+    REONIC_WEBHOOK_URL this returns the payload it would send (demo mode)."""
+    v = _visit(visit_id)
+    payload = {"visitId": v.id, **engine.export(v)}
+    n = sum(1 for r in v.result["items"].values() if r["status"] in ("filled", "not possible"))
+    if not REONIC_WEBHOOK_URL:
+        return {"sent": False, "answers": n, "target": None, "payload": payload}
+    async with httpx.AsyncClient(timeout=20) as client:
+        r = await client.post(REONIC_WEBHOOK_URL, json=payload)
+    v.log(f"Sent {n} answers to Reonic ({r.status_code})", "done" if r.is_success else "error")
+    return {"sent": r.is_success, "status": r.status_code, "answers": n, "target": REONIC_WEBHOOK_URL}
 
 
 # ── live call ─────────────────────────────────────────────────────────────
@@ -212,6 +274,7 @@ class Live:
     watch_busy: bool = False
     user_turn: int | None = None
     frame_n: int = 0
+    language: str = "en"
 
 
 LIVE: dict[str, Live] = {}
@@ -245,7 +308,7 @@ class TranscriptTap:
             else:
                 live.user_turn = data.get("turn_idx")
                 segs.append({"idx": (segs[-1]["idx"] + 1) if segs else 0, "speaker": "On site",
-                             "text": data["text"].strip(), "source": "live"})
+                             "text": data["text"].strip(), "source": "live", "lang": live.language})
         return await self._ws.send_json(data, *a, **kw)
 
 
@@ -348,102 +411,168 @@ async def _tavily(query: str) -> dict:
             "sources": [{"title": x.get("title"), "url": x.get("url")} for x in d.get("results", [])[:3]]}
 
 
+def _schema(props: dict, req=()) -> dict:
+    return {"type": "object", "properties": props, "required": list(req)}
+
+
+# Plain tool specs (name, description, JSON schema): gradbot gets them as ToolDefs,
+# scripts/sim_call.py sends the same ones to the model in text mode.
+TOOL_SPECS = [
+    ("get_next_item",
+     "Get the next open checklist item to ask about, in checklist order, with its options. It also returns new "
+     "camera findings and high risks. Call it at the start, after every answer, and when you re-engage after a "
+     "silence. To put an item off for later, pass after_item_id: you get the item after it, and the skipped one "
+     "comes back at the end.",
+     _schema({"after_item_id": {"type": "string", "description": "optional: item to skip for now"}})),
+    ("focus_item",
+     "Switch to a different checklist item than the one get_next_item gave you, e.g. when the installer says "
+     "'let's do the heating first'. Also tells the camera what is being photographed.",
+     _schema({"item_id": {"type": "string"}}, ["item_id"])),
+    ("check_camera",
+     "Look through the camera NOW and check the shot against the current item: is it usable, what does it show, "
+     "what's wrong. Good shots are saved as photo evidence and fill the checklist. Call it for photo items after "
+     "asking the installer to point the camera, and whenever they say 'check this', 'is this ok', 'got it?'.",
+     _schema({"item_id": {"type": "string", "description": "optional: item being photographed"}})),
+    ("record_answer",
+     "Record an answer the installer or homeowner just SAID. value: for radio/checkbox the exact English option "
+     "string(s) from the item (comma-separated for checkbox); for free text a short English summary. quote: their "
+     "exact words, in the language they spoke (it is checked against the transcript). translation: English "
+     "translation of the quote when it was not said in English. Only record clear answers; never record a guess.",
+     _schema({"item_id": {"type": "string"},
+              "value": {"type": "string"},
+              "quote": {"type": "string", "description": "the speaker's exact words"},
+              "translation": {"type": "string", "description": "English translation of the quote"}},
+             ["item_id", "value", "quote"])),
+    ("mark_not_possible",
+     "The installer says an item can't be done or checked on site (no access, cover sealed, customer not home, "
+     "no time...). First ask WHY, then call this with their reason. reason: short English explanation. quote: "
+     "their exact words. translation: English translation of the quote. For several items with the same reason "
+     "(\"the rest my colleague does tomorrow\"), pass them all at once in item_ids.",
+     _schema({"item_id": {"type": "string"},
+              "item_ids": {"type": "array", "items": {"type": "string"},
+                           "description": "optional: several items with the same reason"},
+              "reason": {"type": "string"},
+              "quote": {"type": "string"},
+              "translation": {"type": "string"}},
+             ["reason", "quote"])),
+    ("finish_check",
+     "Call this when the installer wants to wrap up or says they are done. Returns every item still open, in "
+     "order, plus the counts and top flags. Go through each open item before saying goodbye.",
+     _schema({})),
+    ("lookup",
+     "Search the web for a fact needed on site, e.g. a heating unit's model on its type plate, a heat pump's "
+     "noise level, a regulation. Keep the query short.",
+     _schema({"query": {"type": "string"}}, ["query"])),
+]
+
+
 def _tool_defs() -> list:
-    obj = lambda props, req=(): json.dumps({"type": "object", "properties": props, "required": list(req)})  # noqa: E731
-    return [
-        gradbot.ToolDef("get_open_items",
-                        "Get what is still open on the checklist (conflicts, photos to retake, missing photos, "
-                        "unanswered questions), plus any new camera findings. Call at the start, whenever the "
-                        "installer asks what's next, and when you re-engage after a silence.", obj({})),
-        gradbot.ToolDef("focus_item",
-                        "Tell the camera which checklist item the installer is about to photograph, e.g. the "
-                        "meter cabinet. Call before asking them to point the camera at something.",
-                        obj({"item_id": {"type": "string"}}, ["item_id"])),
-        gradbot.ToolDef("check_camera",
-                        "Look through the camera NOW and check the shot against the focused item: is it usable, "
-                        "what does it show, what's wrong. Good shots are saved as photo evidence and fill the "
-                        "checklist. Call when the installer says 'check this', 'is this ok', 'got it?', or right "
-                        "after they point the camera at the focused item.",
-                        obj({"item_id": {"type": "string", "description": "optional: item being photographed"}})),
-        gradbot.ToolDef("record_answer",
-                        "Record an answer the homeowner or installer just SAID. Quote their exact words from the "
-                        "conversation (it is checked against the transcript). For radio/checkbox items use the "
-                        "exact option strings from get_open_items.",
-                        obj({"item_id": {"type": "string"},
-                             "value": {"type": "string", "description": "option string, or comma-separated options for checkbox, or short text"},
-                             "quote": {"type": "string", "description": "the speaker's exact words"}},
-                            ["item_id", "value", "quote"])),
-        gradbot.ToolDef("lookup",
-                        "Search the web for a fact needed on site, e.g. a heating unit's model on its type "
-                        "plate, a heat pump's noise level, a regulation. Keep the query short.",
-                        obj({"query": {"type": "string"}}, ["query"])),
-        gradbot.ToolDef("summary", "Summarize progress: how much is filled, conflicts, top risks.", obj({})),
-    ]
+    return [gradbot.ToolDef(name, desc, json.dumps(params)) for name, desc, params in TOOL_SPECS]
 
 
 def _prompt(live: Live) -> str:
     v = live.visit
     c = engine.status_counts(v)
+    lang = CALL_LANGUAGES.get(live.language, CALL_LANGUAGES["en"])["name"]
     return f"""\
 You are the voice of a Site Visit Copilot on a live call with a solar / heat-pump installer who is
-standing in a customer's home with their phone camera. The homeowner may also be talking.
-Your job: get the installer's site-visit checklist complete and correct before they leave the house.
+standing in a customer's home with their phone camera on. The homeowner may also be talking.
+Your job: get every item of the site-visit checklist answered (or explained) before they leave the house.
 
-Current checklist: {c['filled']} filled, {c['missing']} missing, {c['conflict']} conflicts, {c['needs human']} need a human.
+Current checklist: {c['filled']} filled, {c['missing']} missing, {c['conflict']} conflicts, {c['needs human']} need a
+human, {c['not possible']} marked not possible.
 
-HOW YOU WORK
-- Start by calling get_open_items, greet in one short line, and propose the most valuable next thing.
-- Guide ONE thing at a time: call focus_item, ask them to show it ("Point the camera at the meter cabinet, cover open"),
-  then call check_camera. Relay the tool's "say" text, then move on to the next open item.
-- When someone states a fact that answers a checklist item (heating age, hot water, wishes, budget...),
-  call record_answer with their exact words as the quote. If it conflicts with a photo, tell them briefly.
-- Warn immediately about high risks the tools report (asbestos, old meter cabinet, main fuse, no hot-water tank).
+LANGUAGE
+- Always speak {lang} to the installer, including item names and options (translate them naturally).
+- Everything you store is English: item ids and option strings exactly as the tools give them, values and reasons
+  in English. quote = the speaker's exact words in the language they spoke; translation = English translation.
+
+THE SCRIPT: go through every item, one at a time
+1. Call get_next_item. Ask about that ONE item with a short, natural question.
+   Photo items: ask them to point the camera at it (cover open, good light), then call check_camera.
+2. When they answer:
+   - Clear and it fits: call record_answer. Confirm in a few words ("Got it: old cabinet.") and move on to the
+     next item the tool returns.
+   - Vague, unsure or not one of the options ("more or less", "I think so", "it's fine"): ask ONE follow-up that
+     offers the options in plain words. Never record a guess.
+   - They say it isn't done, can't be checked, or skip it: ask why ("Why couldn't you check it? What happened?"),
+     then call mark_not_possible with their reason.
+   - They want to do it later: call get_next_item with after_item_id and continue; it comes back at the end.
+   - They mention something that answers a different item: record that too, then go back to the current item.
+   - The tool says the answer was not recorded: tell them briefly and ask again, offering the options.
+3. If they go quiet or seem lost, say what's next and why it matters, in one sentence.
+4. When they want to finish ("that's it", "I'm done"), call finish_check and go through every open item it
+   lists: ask the question, or ask what happened and mark it not possible. Say goodbye only when nothing is open.
+   If they want to leave with items open, first name the open items marked "key" (the offer can't be planned
+   without them) and ask for those once more, e.g. "Before you go: the meter cabinet photo takes 30 seconds."
+   Only if they still can't, mark the rest not possible with the reason they gave.
+- Warn right away about high risks the tools report (asbestos, old meter cabinet, main fuse, no hot-water tank).
 - Use lookup only for facts you need (type-plate model, noise level, rules). Say the answer in one sentence.
-- When you come back after a silence, call get_open_items first and report any new camera findings.
 
 HOW YOU TALK
-- Hands-busy, on site: one or two short spoken sentences. No lists, no markdown, no ids.
+- Hands-busy, on site: one or two short spoken sentences. No lists, no markdown, never say item ids.
 - Before a tool call say a tiny acknowledgment ("Let me look.", "One sec."), then call it.
 - Never invent what the camera sees or what the checklist contains; that only comes from tools.
-- Speak item labels naturally, never the item_id.
 """
 
 
 def _session_config(live: Live) -> gradbot.SessionConfig:
+    lang = CALL_LANGUAGES.get(live.language, CALL_LANGUAGES["en"])
     return gradbot.SessionConfig(
-        voice_id=GRADIUM_VOICE_ID,
+        voice_id=lang["voice"],
         instructions=_prompt(live),
-        language=gradbot.Lang.En,
+        language=lang["lang"],
         tools=_tool_defs(),
         assistant_speaks_first=True,
         silence_timeout_s=SILENCE_REENGAGE_S,
         flush_duration_s=GRADBOT_FLUSH_S,
-        rewrite_rules=gradbot.Lang.En.rewrite_rules,
+        rewrite_rules=lang["lang"].rewrite_rules,
         llm_extra_config=LLM_EXTRA_CONFIG or None,
     )
+
+
+async def _set_focus(live: Live, item_id: str | None) -> None:
+    it = _item(live.visit, item_id)
+    if it is None:
+        return
+    live.focus = it.id
+    script = engine.script_items(live.visit)
+    ids = [s.id for s, _ in script]
+    done = sum(1 for _, r in script if r["status"] not in engine.OPEN_STATUSES)
+    await _push(live, {"type": "focus", "item_id": it.id, "label": it.label, "kind": it.type,
+                       "n": ids.index(it.id) + 1 if it.id in ids else None, "total": len(ids), "done": done})
+
+
+async def _next(live: Live, after: str | None = None) -> dict | None:
+    """Next open item in script order; the UI and camera follow it."""
+    nxt = engine.next_item(live.visit, after)
+    if nxt:
+        await _set_focus(live, nxt["item_id"])
+    return nxt
 
 
 async def _on_tool(live: Live, handle) -> None:
     v, args = live.visit, handle.args or {}
     log.info("tool %s %s", handle.name, args)
     try:
-        if handle.name == "get_open_items":
-            todo = engine.open_items(v, 5)
+        if handle.name == "get_next_item":
+            nxt = await _next(live, args.get("after_item_id") or None)
             findings, live.findings = live.findings, []
             high = [f["text"] for f in v.result["flags"] if f["level"] == "high"][:3]
-            await handle.send_json({"open_items": todo, "new_camera_findings": findings,
+            await handle.send_json({"next": nxt, "all_done": nxt is None, "new_camera_findings": findings,
                                     "high_risks": high, "counts": engine.status_counts(v)})
         elif handle.name == "focus_item":
             it = _item(v, args.get("item_id"))
             if not it:
-                await handle.send_json({"error": "unknown item_id", "open_items": engine.open_items(v, 5)})
+                await handle.send_json({"error": "unknown item_id", "next": engine.next_item(v)})
                 return
-            live.focus = it.id
-            await _push(live, {"type": "focus", "item_id": it.id, "label": it.label})
-            await handle.send_json({"focused": it.label})
+            await _set_focus(live, it.id)
+            r = v.result["items"].get(it.id, {})
+            await handle.send_json({"focused": it.label, "type": it.type, "status": r.get("status"),
+                                    "options": it.options, "hint": it.hint})
         elif handle.name == "check_camera":
             if args.get("item_id") and _item(v, args["item_id"]):
-                live.focus = args["item_id"]
+                await _set_focus(live, args["item_id"])
             frame = await _fresh_frame(live)
             if not frame:
                 await handle.send_json({"say": "I can't see the camera. Turn it on and point it at the spot."})
@@ -458,36 +587,69 @@ async def _on_tool(live: Live, handle) -> None:
             risks = [r["text"] for r in a.get("risks") or [] if r.get("level") == "high"]
             await _push(live, {"type": "watch", "coach": coach, "caption": a.get("caption", ""),
                                "captured": labels if name else [], "quality": q})
+            focus_done = live.focus and v.result["items"].get(live.focus, {}).get("status") not in engine.OPEN_STATUSES
             await handle.send_json({"say": say, "saved": bool(name), "high_risks": risks,
-                                    "next_open": engine.open_items(v, 2)})
+                                    "next": (await _next(live, live.focus)) if focus_done else None})
         elif handle.name == "record_answer":
             it = _item(v, args.get("item_id"))
             if not it:
-                await handle.send_json({"error": "unknown item_id", "open_items": engine.open_items(v, 5)})
+                await handle.send_json({"error": "unknown item_id", "next": engine.next_item(v)})
                 return
             raw = args.get("value")
             value = [s.strip() for s in str(raw).split(",")] if it.type == "checkbox" else raw
+            skip = v.skips.pop(it.id, None)  # a real answer replaces "not possible"
             v.live_answers.append({"item_id": it.id, "value": value, "quote": args.get("quote", ""),
-                                   "confidence": 0.8})
+                                   "translation": args.get("translation", ""), "confidence": 0.8})
             res = engine.fuse(v)["items"].get(it.id, {})
             if not any(e.get("type") == "transcript" and e.get("quote") == args.get("quote")
                        for e in res.get("evidence", [])):
                 v.live_answers.pop()
+                if skip:
+                    v.skips[it.id] = skip
+                engine.fuse(v)
                 await handle.send_json({"recorded": False,
                                         "reason": "quote not found in what was said, or value not an allowed option",
-                                        "options": it.options})
+                                        "options": it.options,
+                                        "ask": "Ask a short follow-up that offers the options."})
                 return
-            v.log(f'Voice answer: "{it.label}" → {res.get("value")} ({res.get("status")})')
-            await handle.send_json({"recorded": True, "status": res.get("status"), "value": res.get("value"),
-                                    "note": res.get("note", "")})
+            v.log(f'Voice answer: "{it.label}" → {engine._fmt(res.get("value"))} ({res.get("status")})')
+            out = {"recorded": True, "status": res.get("status"), "value": res.get("value"),
+                   "note": res.get("note", "")}
+            if res.get("status") == "conflict":
+                out["ask"] = "Tell them the photo disagrees and ask which is right."
+            else:
+                out["next"] = await _next(live, it.id)
+            await handle.send_json(out)
+        elif handle.name == "mark_not_possible":
+            ids = [i for i in (args.get("item_ids") or []) if isinstance(i, str)] or [args.get("item_id")]
+            items = [_item(v, i) for i in ids]
+            unknown = [i for i, it in zip(ids, items) if it is None]
+            if unknown:
+                await handle.send_json({"error": f"unknown item_id: {', '.join(map(str, unknown))}",
+                                        "next": engine.next_item(v)})
+                return
+            try:
+                for it in items:
+                    engine.mark_not_possible(v, it.id, str(args.get("reason", "")), str(args.get("quote", "")),
+                                             str(args.get("translation", "")))
+            except ValueError as exc:
+                await handle.send_json({"recorded": False, "reason": str(exc),
+                                        "ask": "Ask them why it isn't possible, then call again with their words."})
+                return
+            await handle.send_json({"recorded": True, "marked": [it.label for it in items],
+                                    "next": await _next(live, items[-1].id)})
+        elif handle.name == "finish_check":
+            open_now = engine.remaining(v)
+            if open_now:
+                await _set_focus(live, open_now[0]["item_id"])
+            await handle.send_json({"open_items": open_now, "all_done": not open_now,
+                                    "counts": engine.status_counts(v),
+                                    "flags": [f["text"] for f in v.result["flags"][:4]]})
         elif handle.name == "lookup":
             q = str(args.get("query", ""))[:200]
             r = await _tavily(q)
             v.log(f'Lookup "{q}": {r.get("answer", "")[:140]}')
             await handle.send_json(r)
-        elif handle.name == "summary":
-            await handle.send_json({"counts": engine.status_counts(v),
-                                    "flags": [f["text"] for f in v.result["flags"][:4]]})
         else:
             await handle.send_error(f"Unknown tool {handle.name}")
     except Exception as exc:
@@ -502,11 +664,14 @@ async def ws_call(websocket: fastapi.WebSocket):
 
     def on_start(msg: dict) -> gradbot.SessionConfig:
         v = VISITS.get(str(msg.get("visit_id"))) or _new_visit()
+        language = str(msg.get("language") or "en")
+        language = language if language in CALL_LANGUAGES else "en"
         live = Live(sid=str(msg.get("sid") or os.urandom(6).hex()), visit=v, websocket=tap,
-                    watching=bool(msg.get("watch")))
+                    watching=bool(msg.get("watch")), language=language)
+        v.language = language
         LIVE[live.sid] = live
         holder["live"] = live
-        v.log("Live call started")
+        v.log(f"Live call started ({CALL_LANGUAGES[language]['name']})")
         return _session_config(live)
 
     def on_config(msg: dict) -> gradbot.SessionConfig:

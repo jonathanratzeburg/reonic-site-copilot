@@ -1,0 +1,6 @@
+# Reonic's example photos (data/reonic-challenge/.../images), chosen and labelled by hand
+Gemini_Generated_Image_j2dsl7j2dsl7j2ds.jpeg   # annex roof of corrugated fibre cement sheets (possible asbestos)
+Gemini_Generated_Image_y6e1xey6e1xey6e1.jpeg   # kitchen cupboard: wall-hung gas combi boiler, no tank
+Gemini_Generated_Image_dick59dick59dick.jpeg   # modern meter cabinet (DIN rails, digital meter)
+Gemini_Generated_Image_jqbxgmjqbxgmjqbx.jpeg   # house connection box labelled 3 x 35 A
+Gemini_Generated_Image_o3qo1so3qo1so3qo.jpeg   # narrow side passage with a bin: heat pump location outdoors

@@ -1,0 +1,15 @@
+Consultant: Hello, Mr. and Mrs. Wagner. Thanks for your time.
+Homeowner: Hello, come in, sorry for the mess, we are renovating.
+Consultant: No problem. How big should the solar system be?
+Homeowner: Hm. My husband wants something big, twelve or so. I think five is plenty. We haven't decided.
+Partner: We'll decide after we see the prices.
+Consultant: Of course. And when would you like it done?
+Homeowner: No idea yet, honestly. It depends on the money.
+Consultant: Is the house a listed building, do you know?
+Homeowner: I don't think so? But some houses in this street are old. I would have to ask the town.
+Consultant: Okay, I'll note that we need to check. How do you get hot water?
+Homeowner: There's that little heater under the bathroom sink, and the kitchen has one too.
+Consultant: And the meter cabinet in the basement, does it need to be replaced?
+Homeowner: I really don't know. An electrician added a new meter a few years ago, that's all I know.
+Consultant: Understood. I'll look at it myself. Let me take some pictures of the roof from outside.
+Homeowner: Watch out, the sun is right behind the house in the afternoon.

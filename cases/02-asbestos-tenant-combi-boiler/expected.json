@@ -1,0 +1,20 @@
+{
+  "about": "Rented 1970s house. A corrugated fibre cement annex roof (possible asbestos), a combi boiler with no hot water tank, no room for scaffolding, a competing offer, the tenant is not the owner and the heat pump would stand 3-4 m from the neighbour. Every one of those must reach the planner as a flag.",
+  "items": {
+    "Desired system size in kWp": {"value": "As much as possible", "status": "filled"},
+    "Does the customer want smart energy management?": {"value": "No", "status": "filled"},
+    "When should the project be carried out?": {"value": "In 2-3 months", "status": "filled"},
+    "Competing offer received?": {"value": "Yes", "status": "filled"},
+    "Is the building listed (heritage protection)?": {"value": "No", "status": "filled"},
+    "Ownership": {"value": "Not the owner", "status": "filled"},
+    "Can scaffolding be put up?": {"value": "No", "status": "filled"},
+    "Tile type": {"value": "Other"},
+    "Photos of the meter cabinet": {"photos_include": ["Gemini_Generated_Image_dick59dick59dick.jpeg"], "status": "filled"},
+    "Meter cabinet replacement": {"value": "No", "status": "filled"},
+    "How is hot water supplied?": {"value": ["Instantaneous water heater"], "status": "filled"},
+    "Is there a solar thermal system?": {"value": "No", "status": "filled"},
+    "Heat pump location outdoors": {"photos_include": ["Gemini_Generated_Image_o3qo1so3qo1so3qo.jpeg"], "status": "filled"},
+    "How far is the heat pump's location from neighbouring buildings?": {"value": "< 5 m", "status": "filled"}
+  },
+  "flags": ["asbestos", "not the owner", "competing offer", "scaffolding", "hot-water tank", "neighbours"]
+}

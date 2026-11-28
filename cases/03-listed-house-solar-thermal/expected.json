@@ -1,0 +1,21 @@
+{
+  "about": "Listed half-timbered house (1780) with beaver tail tiles, an existing solar thermal system (said and photographed: agreement, not a conflict), an oil boiler heating a storage tank and a new meter cabinet. The listed status and the existing solar thermal system must be flagged. One photo is too dark to use.",
+  "items": {
+    "Desired system size in kWp": {"value": "5-7 kWp", "status": "filled"},
+    "Does the customer want smart energy management?": {"value": "Yes", "status": "filled"},
+    "When should the project be carried out?": {"value": "In 6-12 months", "status": "filled"},
+    "Competing offer received?": {"value": "No", "status": "filled"},
+    "Is the building listed (heritage protection)?": {"value": "Yes", "status": "filled"},
+    "Ownership": {"value": "Owner and primary residence", "status": "filled"},
+    "Can scaffolding be put up?": {"value": "Yes", "status": "filled"},
+    "Tile type": {"value": "Beaver tail", "status": "filled"},
+    "Photo of a roof tile": {"photos_include": ["Gemini_Generated_Image_qsucfrqsucfrqsuc.jpeg"], "status": "filled"},
+    "Meter cabinet replacement": {"value": "No", "status": "filled"},
+    "How is hot water supplied?": {"value": ["Hot water storage tank"], "status": "filled"},
+    "Is there a solar thermal system?": {"value": "Yes", "status": "filled"},
+    "Photos of the solar thermal system": {"photos_include": ["Gemini_Generated_Image_n1y805n1y805n1y8.jpeg"], "status": "filled"},
+    "Photos of the current heating system: Current heating system": {"photos_include": ["Gemini_Generated_Image_2lwd9u2lwd9u2lwd.jpeg"], "status": "filled"},
+    "How far is the heat pump's location from neighbouring buildings?": {"value": "20-50 m", "status": "filled"}
+  },
+  "flags": ["listed", "solar thermal"]
+}

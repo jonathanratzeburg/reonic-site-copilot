@@ -1,0 +1,31 @@
+Consultant: Good morning, Mrs. Becker. Thanks for having me. Shall we start with a few questions and then walk through the house?
+Homeowner: Of course, come in. Coffee?
+Consultant: Gladly, thank you. So, how big should the solar system be, roughly?
+Homeowner: My son said around eight kilowatt peak would be right for us.
+Consultant: Eight is a good size for this roof. Would you like smart energy management, so the battery and the car charge when the sun shines?
+Homeowner: Yes, that sounds sensible, we would like that.
+Consultant: And when should the project happen?
+Homeowner: Maybe in autumn. No, actually, as soon as possible, our electricity bill is getting ridiculous.
+Consultant: Understood. Have you asked other companies for an offer?
+Homeowner: No, you are the first company we asked.
+Consultant: The house is from 1964, right? It isn't a listed building?
+Homeowner: No, not listed, it's a completely normal house.
+Consultant: And you own it and live here yourselves?
+Homeowner: Yes, we own it and we live here, since 1991.
+Consultant: Can we put up scaffolding all around the house?
+Homeowner: Yes, there is enough room on every side, the garden is big.
+Consultant: Good. How is your hot water made today?
+Homeowner: We have a small electric heater under the kitchen sink, that's all we use for hot water.
+Consultant: And the heating?
+Homeowner: A gas boiler in the basement, hanging on the wall. I don't know how old exactly.
+Consultant: Is there a solar thermal system on the roof?
+Homeowner: No, no solar thermal, nothing on the roof yet.
+Consultant: Now the meter cabinet. Is it in the basement?
+Homeowner: Yes, next to the stairs. The meter cabinet is fine, the electrician checked it last year, it does not need to be replaced.
+Consultant: I'll take a look and a photo anyway. Where would the heat pump go outside?
+Homeowner: On the side, along the fence, there is a strip of lawn.
+Consultant: How far is the neighbour's house from there?
+Homeowner: About fifteen metres, they have a big garden too.
+Consultant: And the way into the basement, how wide is the door?
+Homeowner: The cellar door is eighty centimetres wide and about one ninety-five high.
+Consultant: Perfect. I'll take the photos now and then we can talk about the offer.

@@ -1,0 +1,7 @@
+# Reonic's example photos (data/reonic-challenge/.../images), chosen and labelled by hand
+Gemini_Generated_Image_qonin4qonin4qoni.jpeg   # half-timbered house in an old town street (listed)
+Gemini_Generated_Image_qsucfrqsucfrqsuc.jpeg   # beaver tail tiles close-up
+Gemini_Generated_Image_n1y805n1y805n1y8.jpeg   # two solar thermal collectors on the roof
+Gemini_Generated_Image_2lwd9u2lwd9u2lwd.jpeg   # basement: old floor-standing oil boiler with oil tanks
+Gemini_Generated_Image_sevd9xsevd9xsevd.jpeg   # modern meter cabinet, open
+Gemini_Generated_Image_z587n9z587n9z587.jpeg   # bad shot: dark basement, box barely visible

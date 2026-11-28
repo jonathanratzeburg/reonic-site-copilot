@@ -54,18 +54,23 @@ Rules:
 - Only report what is VISIBLE. Do not guess hidden things (e.g. a fuse rating behind a closed cover -> no observation, or "not visible" if that option exists).
 - "usable" is false if the photo could not serve as documentation for its slot.
 - Flag easily overlooked risks: possible asbestos (old corrugated fibre cement), old meter cabinets (wooden board, screw-in fuses, no free meter space), missing hot-water tank, tight access, noise distance, roof damage, existing PV/solar thermal/wallbox.
-- slots: list at most 2, only with fit >= 0.3."""
+- slots: list at most 2, only with fit >= 0.3.
+- Hot water: a hot water storage tank is a large cylinder (roughly 80-300 litres, standing on the floor or next
+  to the boiler). A small flat unit under a sink or washbasin, often with a temperature dial, is an
+  instantaneous water heater, not a storage tank.
+- Write caption, details and risks in English."""
 
 TRANSCRIPT_SYSTEM = """You extract checklist answers from a site-visit conversation between an installer/consultant and a homeowner.
 The transcript is split into numbered segments like "[12] Homeowner: ...".
 Return JSON only:
 {
- "answers": [{"item_id": "<id>", "value": <option string | list of option strings | short text>, "segment": <int>, "quote": "<exact words copied from that segment>", "confidence": 0.0-1.0}],
+ "answers": [{"item_id": "<id>", "value": <option string | list of option strings | short text>, "segment": <int>, "quote": "<exact words copied from that segment>", "translation": "<English translation of the quote, only if it is not English>", "confidence": 0.0-1.0}],
  "risks": [{"level": "high"|"medium"|"low", "text": "short installer-facing warning", "segment": <int>}]
 }
 Rules:
 - Only use the item ids you are given; for radio/checkbox use the exact option strings.
-- "quote" MUST be copied verbatim from the segment (5-25 words). No quote, no answer.
+- "quote" MUST be copied verbatim from the segment (5-25 words), in the language it was spoken. No quote, no answer.
+- The conversation may be in any language; values, free text and risks are always written in English.
 - Homeowners are often vague or wrong ("I think it's 10 years old"): lower the confidence accordingly.
 - If the homeowner corrects themselves, use the later statement.
 - Customer wishes, budget, timing go into free-text items when such items exist."""
@@ -89,6 +94,9 @@ class Visit:
     live_answers: list = field(default_factory=list)  # from the voice agent (record_answer)
     transcript_risks: list = field(default_factory=list)
     overrides: dict = field(default_factory=dict)     # item_id -> {"value","ts","note"}
+    skips: dict = field(default_factory=dict)         # item_id -> {"reason","quote","translation","segment"}
+    blocks_off: set = field(default_factory=set)      # checklist blocks this project doesn't need (by block id)
+    language: str = "en"                              # language of the live call
     result: dict = field(default_factory=lambda: {"items": {}, "flags": []})
     progress: dict = field(default_factory=lambda: {"stage": "idle", "done": 0, "total": 0})
     events: list = field(default_factory=list)        # activity feed for the UI
@@ -150,8 +158,21 @@ def coerce_value(item: FlatItem, value):
 
 
 def parse_transcript(text: str, source: str = "upload", start: int = 0) -> list[dict]:
-    """Split a transcript into numbered segments. Accepts 'Speaker: text' lines,
+    """Split a transcript into numbered segments. Accepts Reonic's JSON format
+    ({"segments": [{"timeSeconds", "speaker", "text"}]}), 'Speaker: text' lines,
     timestamps, or plain paragraphs."""
+    stripped = (text or "").lstrip()
+    if stripped[:1] in "{[":
+        try:
+            import json as _json
+            data = _json.loads(stripped)
+            rows = data.get("segments") if isinstance(data, dict) else data
+            if isinstance(rows, list):
+                return [{"idx": start + n, "speaker": str(r.get("speaker") or ""), "text": str(r.get("text") or "").strip(),
+                         "source": source, "t": r.get("timeSeconds")}
+                        for n, r in enumerate(x for x in rows if isinstance(x, dict) and x.get("text"))]
+        except ValueError:
+            pass
     segs, idx = [], start
     for raw in re.split(r"\n+", text or ""):
         line = raw.strip()
@@ -165,7 +186,8 @@ def parse_transcript(text: str, source: str = "upload", start: int = 0) -> list[
     return segs
 
 
-def _items_for_prompt(items: list[FlatItem]) -> tuple[list, list]:
+def _items_for_prompt(items: list[FlatItem], blocks_off: set = frozenset()) -> tuple[list, list]:
+    items = [i for i in items if i.block_id not in blocks_off]  # only what this project's visit covers
     answerable = [i.brief() for i in items if i.type in ANSWERABLE]
     slots = [i.brief() for i in items if i.type == "image"]
     return answerable, slots
@@ -177,7 +199,7 @@ async def analyze_photo(visit: Visit, name: str, focus: FlatItem | None = None,
                         fast: bool = False) -> dict:
     import json as _json
     photo = visit.photos[name]
-    answerable, slots = _items_for_prompt(visit.items)
+    answerable, slots = _items_for_prompt(visit.items, visit.blocks_off)
     system = PHOTO_SYSTEM
     if focus is not None:
         system = FRAME_SYSTEM.replace("{focus}", f'"{focus.label}" (item {focus.id})')
@@ -198,7 +220,7 @@ async def extract_answers(visit: Visit, segments: list) -> dict:
     import json as _json
     if not segments:
         return {"answers": [], "risks": []}
-    answerable, _ = _items_for_prompt(visit.items)
+    answerable, _ = _items_for_prompt(visit.items, visit.blocks_off)
     numbered = "\n".join(f"[{s['idx']}] {s['speaker'] + ': ' if s['speaker'] else ''}{s['text']}" for s in segments)
     out = await gemini.ask_json(TRANSCRIPT_SYSTEM, [
         f"Checklist items:\n{_json.dumps(answerable, ensure_ascii=False)}",
@@ -251,10 +273,12 @@ def _transcript_candidates(visit: Visit, by_id: dict) -> dict:
         if seg is None:  # ungrounded: the quote is not in the conversation
             log.info("dropped ungrounded answer for %s: %r", item.id, a.get("quote"))
             continue
+        ev = {"type": "transcript", "segment": seg, "quote": a.get("quote", "")}
+        if a.get("translation"):
+            ev["translation"] = a["translation"]
         out.setdefault(item.id, []).append({
             "source": "conversation", "value": val,
-            "confidence": round(float(a.get("confidence") or 0.6), 2),
-            "evidence": {"type": "transcript", "segment": seg, "quote": a.get("quote", "")}})
+            "confidence": round(float(a.get("confidence") or 0.6), 2), "evidence": ev})
     return out
 
 
@@ -339,6 +363,18 @@ def _fmt(v) -> str:
     return ", ".join(v) if isinstance(v, list) else str(v)
 
 
+def _absent_things(items: list[FlatItem], values: dict) -> dict:
+    """Implied conditions: when "Is there a solar thermal system?" is answered "No", the photo slots
+    of that segment about the solar thermal system don't apply (even if the checklist doesn't say so).
+    -> {segment: [phrase, ...]}"""
+    out: dict = {}
+    for it in items:
+        m = re.match(r"^is there an? (.+?)\??$", it.label.strip().lower())
+        if m and it.type == "radio" and str(values.get(it.id) or "").lower() == "no":
+            out.setdefault(it.segment, []).append(m.group(1))
+    return out
+
+
 def fuse(visit: Visit) -> dict:
     items = visit.items
     by_id = {i.id: i for i in items}
@@ -356,6 +392,14 @@ def fuse(visit: Visit) -> dict:
             raw[it.id] = _fuse_slot(it, slot_cands.get(it.id, []))
         else:
             raw[it.id] = _fuse_answer(it, photo_ans.get(it.id, []) + talk_ans.get(it.id, []))
+        skip = visit.skips.get(it.id)
+        if skip and raw[it.id]["status"] in ("missing", "needs human"):
+            ev = {"type": "transcript", "segment": skip["segment"], "quote": skip["quote"]}
+            if skip.get("translation"):
+                ev["translation"] = skip["translation"]
+            raw[it.id] = {"value": raw[it.id]["value"], "status": "not possible",
+                          "evidence": [ev] + [e for e in raw[it.id]["evidence"] if e.get("type") == "photo"],
+                          "confidence": 0.0, "note": f"Not possible on site: {skip['reason']}"}
         if it.id in visit.overrides:
             o = visit.overrides[it.id]
             raw[it.id] = {"value": o["value"], "status": "filled",
@@ -365,10 +409,12 @@ def fuse(visit: Visit) -> dict:
 
     values = {k: v["value"] for k, v in raw.items()}
     out_items, hidden = {}, []
+    not_there = _absent_things(items, values)
     for it in items:
         if it.id not in raw:
             continue
-        if not visible(it, values):
+        if (it.block_id in visit.blocks_off or not visible(it, values)
+                or (it.type == "image" and any(p in it.label.lower() for p in not_there.get(it.segment, ())))):
             hidden.append(it.id)
             continue
         out_items[it.id] = raw[it.id]
@@ -393,6 +439,12 @@ def _has(v, *needles) -> bool:
     return any(n.lower() in x for x in vals for n in needles)
 
 
+def _is(v, *options) -> bool:
+    """Exact option match (so "no" doesn't match "not sure")."""
+    vals = [str(x).strip().lower() for x in (v if isinstance(v, list) else [v])] if v is not None else []
+    return any(o.lower() in vals for o in options)
+
+
 def compute_flags(visit: Visit, items: list[FlatItem], out: dict) -> list[dict]:
     flags: list[dict] = []
 
@@ -405,50 +457,99 @@ def compute_flags(visit: Visit, items: list[FlatItem], out: dict) -> list[dict]:
             f["item_id"] = item
         flags.append(f)
 
-    # domain rules (Reonic's rules of thumb), keyed on the sample schema ids
-    tiles = _val(out, "roof_tile_type")
-    if _has(tiles, "fibre cement", "eternit", "asbestos"):
-        add("high", "Corrugated fibre cement roof: possible asbestos. Check before planning PV.", "roof_tile_type")
-    cab = _val(out, "meter_cabinet_condition")
-    if _has(cab, "old"):
-        add("high", "Old meter cabinet (wooden board / screw-in fuses): replacement likely needed before PV or heat pump.",
-            "meter_cabinet_condition")
-        if _has(_val(out, "meter_cabinet_replacement"), "no"):
-            add("high", "Meter cabinet looks old but replacement is marked 'no'. Confirm.", "meter_cabinet_replacement")
-    if _has(_val(out, "free_meter_space"), "no"):
-        add("high", "No free meter space: an extra meter (PV / heat-pump tariff) will not fit.", "free_meter_space")
-    products = _val(out, "interested_products")
-    wants_hp = _has(products, "heat pump")
-    if wants_hp:
-        hw = _val(out, "hot_water_supply")
-        if hw is not None and not _has(hw, "tank"):
-            add("medium", "No hot-water tank: the heat pump will need a new tank (space + cost).", "hot_water_supply")
-        ev = _has(products, "wallbox") or _has(_val(out, "electric_car"), "yes", "planned")
-        fuse_v = _val(out, "main_fuse_rating")
-        if ev and (fuse_v is None or _has(fuse_v, "35", "not visible")):
-            add("medium", "Heat pump + wallbox/EV: verify main fuse capacity (often behind a closed cover).",
-                "main_fuse_rating")
-        if _has(_val(out, "distance_to_neighbour"), "< 3"):
-            add("medium", "Outdoor unit < 3 m from the neighbour: check noise limits.", "distance_to_neighbour")
-    existing = _val(out, "existing_systems")
-    if _has(existing, "existing pv", "solar thermal", "wallbox", "battery"):
-        add("medium", f"Existing system on site ({_fmt(existing)}): plan must integrate or remove it.", "existing_systems")
-    if _has(_val(out, "access_issues"), "yes"):
-        add("medium", "Access problems reported: check the indoor unit and battery fit through doors/stairs.", "access_issues")
-    obstacles = _val(out, "roof_obstacles")
-    if obstacles and not _has(obstacles, "none"):
-        add("low", f"Roof obstacles ({_fmt(obstacles)}) reduce usable area and cause shading.", "roof_obstacles")
+    # domain rules (Reonic's rules of thumb). Questions are found by their wording, so the rules
+    # work for Reonic's checklist (uuid ids) as well as for our sample checklist.
+    by_label = {i.id: i.label.lower() for i in items}
 
-    # model-reported risks (photo + conversation), deduped
+    def find(*words):
+        for iid, r in out.items():
+            if all(w in by_label.get(iid, "") for w in words) and r["value"] not in (None, [], ""):
+                return iid, r["value"]
+        return None, None
+
+    iid, tiles = find("tile type")
+    if _has(tiles, "fibre cement", "eternit", "asbestos"):
+        add("high", "Corrugated fibre cement roof: possible asbestos. Check before planning PV.", iid)
+    iid, cab = find("meter cabinet condition")
+    rid, repl = find("meter cabinet replacement")
+    if _has(cab, "old"):
+        add("high", "Old meter cabinet (wooden board / screw-in fuses): replacement likely needed before PV or heat pump.", iid)
+        if _is(repl, "no"):
+            add("high", "Meter cabinet looks old but replacement is marked 'no'. Confirm.", rid)
+    elif _is(repl, "yes"):
+        add("high", "Meter cabinet replacement needed: include it in the offer (one of the most expensive surprises).", rid)
+    iid, space = find("free meter space")
+    if _is(space, "no"):
+        add("high", "No free meter space: an extra meter (PV / heat-pump tariff) will not fit.", iid)
+    _, products = find("products", "interested")
+    wants_hp = products is None or _has(products, "heat pump")  # Reonic: the project decides, the block is in scope
+    if wants_hp:
+        iid, hw = find("hot water", "suppl")
+        if hw is not None and not _has(hw, "tank"):
+            add("medium", "No hot-water tank: the heat pump will need a new tank (space + cost).", iid)
+        _, car = find("electric car")
+        ev = _has(products, "wallbox") or _has(car, "yes", "planned")
+        fid, fuse_v = find("main fuse")
+        if ev and (fuse_v is None or _has(fuse_v, "35", "not visible")):
+            add("medium", "Heat pump + wallbox/EV: verify main fuse capacity (often behind a closed cover).", fid)
+        iid, dist = find("neighbour")
+        if _has(dist, "< 3", "< 5"):
+            add("medium", f"Heat pump outdoor unit {_fmt(dist)} from the neighbours: check noise limits.", iid)
+    iid, existing = find("existing systems")
+    if _has(existing, "existing pv", "solar thermal", "wallbox", "battery"):
+        add("medium", f"Existing system on site ({_fmt(existing)}): plan must integrate or remove it.", iid)
+    for words, what in ((("solar thermal system",), "solar thermal system"), (("existing pv",), "PV system")):
+        iid, v = find(*words)
+        if _is(v, "yes"):
+            add("medium", f"Existing {what} on site: the plan must integrate or remove it.", iid)
+    iid, acc = find("access problems")
+    if _is(acc, "yes"):
+        add("medium", "Access problems reported: check the indoor unit and battery fit through doors/stairs.", iid)
+    iid, obstacles = find("roof obstacles")
+    if obstacles and not _has(obstacles, "none"):
+        add("low", f"Roof obstacles ({_fmt(obstacles)}) reduce usable area and cause shading.", iid)
+    iid, v = find("scaffolding", "put up")
+    if _is(v, "no"):
+        add("medium", "Scaffolding can't be put up: roof access needs another solution (cost, safety).", iid)
+    iid, v = find("listed")
+    if _is(v, "yes"):
+        add("high", "Listed building (heritage protection): a permit is needed before PV can be planned.", iid)
+    iid, v = find("ownership")
+    if _has(v, "not the owner"):
+        add("medium", "Customer is not the owner: the owner's consent is needed.", iid)
+    iid, v = find("competing offer")
+    if _is(v, "yes"):
+        add("low", "Competing offer received: tell sales to follow up quickly.", iid)
+
+    # model-reported risks (photo + conversation). A planner needs the few that matter, not one per
+    # photo: skip low ones, keep the worst per photo, and skip a topic a rule above already raised.
+    rank = {"high": 0, "medium": 1, "low": 2}
+    # one topic = words that mean the same thing for the planner (a rule may say "listed", the photo
+    # "monument protection", the conversation "heritage-listed")
+    topics = (("meter cabinet", "meter enclosure"), ("asbestos", "fibre cement"), ("solar thermal",),
+              ("hot water tank", "hot-water tank", "storage cylinder"), ("main fuse", "3x35", "3 x 35"),
+              ("scaffold",), ("listed", "heritage", "monument", "denkmal"), ("owner", "tenant", "landlord"),
+              ("neighbour", "noise", "ta lärm"))
+
+    def covered(text: str) -> bool:
+        t = text.lower()
+        return any(any(w in t for w in group) and any(any(w in f["text"].lower() for w in group) for f in flags)
+                   for group in topics)
+
+    model_risks = []
     for name, p in visit.photos.items():
-        for r in (p.get("analysis") or {}).get("risks") or []:
-            if r.get("text"):
-                add(r.get("level", "medium"), f'{r["text"]} (photo {name})', source="photo")
+        rs = [r for r in (p.get("analysis") or {}).get("risks") or [] if r.get("text") and r.get("level") != "low"]
+        if rs:
+            r = min(rs, key=lambda r: rank.get(r.get("level"), 1))
+            model_risks.append((r.get("level", "medium"), f'{r["text"]} (photo {name})', "photo"))
     for r in visit.transcript_risks:
-        if r.get("text"):
+        if r.get("text") and r.get("level") != "low":
             seg = r.get("segment")
-            add(r.get("level", "medium"), r["text"] + (f" (conversation, segment {seg})" if seg is not None else ""),
-                source="conversation")
+            model_risks.append((r.get("level", "medium"),
+                                r["text"] + (f" (conversation, segment {seg})" if seg is not None else ""), "conversation"))
+    for level, text, source in sorted(model_risks, key=lambda x: rank.get(x[0], 1)):
+        if not covered(text):
+            add(level, text, source=source)
 
     # conflicts, gaps, retakes
     by_id = {i.id: i for i in items}
@@ -463,6 +564,9 @@ def compute_flags(visit: Visit, items: list[FlatItem], out: dict) -> list[dict]:
                if by_id[i].type == "image" and r["status"] == "needs human"]
     if retakes:
         add("medium", "Photos to retake (quality): " + "; ".join(retakes), source="gaps")
+    for i, r in out.items():
+        if r["status"] == "not possible":
+            add("medium", f'Not done on site: "{by_id[i].label}". {visit.skips[i]["reason"]}', i, source="gaps")
     missing = [by_id[i].label for i, r in out.items()
                if by_id[i].type in ANSWERABLE and r["status"] == "missing"]
     if missing:
@@ -479,12 +583,14 @@ async def run_batch(visit: Visit) -> dict:
     names = list(visit.photos)
     visit.progress = {"stage": "photos", "done": 0, "total": len(names) + 1}
     visit.log(f"Analyzing {len(names)} photos and the conversation…")
+    labels = {i.id: i.label for i in visit.items}
 
     async def one(name):
         try:
             a = await analyze_photo(visit, name)
             q = (a.get("quality") or {})
-            slot = ", ".join(s.get("item_id", "?") for s in a.get("slots") or []) or "no slot"
+            slot = ", ".join(labels.get(s.get("item_id"), str(s.get("item_id", "?")))
+                             for s in a.get("slots") or []) or "no slot"
             visit.log(f"{name}: {a.get('caption', '')} → {slot}" + ("" if q.get("usable", True)
                       else f" (unusable: {', '.join(q.get('issues') or [])})"))
         except Exception as exc:
@@ -539,10 +645,85 @@ def correct(visit: Visit, item_id: str, value, note: str = "Corrected by user") 
 
 
 def status_counts(visit: Visit) -> dict:
-    c = {"filled": 0, "missing": 0, "conflict": 0, "needs human": 0}
+    c = {"filled": 0, "missing": 0, "conflict": 0, "needs human": 0, "not possible": 0}
     for r in visit.result["items"].values():
         c[r["status"]] = c.get(r["status"], 0) + 1
     return c
+
+
+OPEN_STATUSES = ("conflict", "needs human", "missing")
+
+# Items an offer can't be planned without (Reonic's rules of thumb, sample-schema ids):
+# before leaving, the agent insists on these once before accepting "not possible".
+KEY_ITEMS = {"interested_products", "roof_tile_type", "photo_roof_overview", "meter_cabinet_condition",
+             "free_meter_space", "photo_meter_cabinet_open", "main_fuse_rating", "current_heating",
+             "hot_water_supply", "photo_heating_type_plate", "distance_to_neighbour"}
+
+
+def _brief_open(it: FlatItem, r: dict) -> dict:
+    d = {"item_id": it.id, "label": it.label, "type": it.type, "status": r["status"],
+         "section": it.segment}
+    if it.options:
+        d["options"] = it.options
+    if it.hint:
+        d["hint"] = it.hint
+    if r.get("note"):
+        d["note"] = r["note"]
+    if it.required or it.id in KEY_ITEMS:  # Reonic marks what a segment can't be completed without
+        d["key"] = True
+    return d
+
+
+def default_blocks_off(schema: dict) -> set:
+    """Blocks a site-visit call skips unless the project turns them on: the grid operator
+    registration is office paperwork (date of birth, power of attorney), not something to walk."""
+    return {b["id"] for b in schema["blocks"] if "registration" in b["title"].lower()}
+
+
+def script_items(visit: Visit) -> list[tuple[FlatItem, dict]]:
+    """The checklist in walk-through order (schema order), visible items only, no signature."""
+    res = visit.result["items"]
+    return [(it, res[it.id]) for it in visit.items if it.id in res and it.type != "signature"]
+
+
+def next_item(visit: Visit, after_item_id: str | None = None) -> dict | None:
+    """The next open checklist item in script order. With `after_item_id`, start
+    after that item and wrap around, so an item put off for later comes back last."""
+    script = script_items(visit)
+    start = 0
+    if after_item_id:
+        ids = [it.id for it, _ in script]
+        if after_item_id in ids:
+            start = ids.index(after_item_id) + 1
+    ordered = script[start:] + script[:start]
+    total = len(script)
+    done = sum(1 for _, r in script if r["status"] not in OPEN_STATUSES)
+    for it, r in ordered:
+        if r["status"] in OPEN_STATUSES and it.id != after_item_id:
+            d = _brief_open(it, r)
+            d["progress"] = f"{done} of {total} done"
+            return d
+    return None
+
+
+def remaining(visit: Visit) -> list[dict]:
+    """Every item still open, in script order (for the check before leaving)."""
+    return [_brief_open(it, r) for it, r in script_items(visit) if r["status"] in OPEN_STATUSES]
+
+
+def mark_not_possible(visit: Visit, item_id: str, reason: str, quote: str, translation: str = "") -> dict:
+    """The installer says an item can't be done on site; keep why, with their words as evidence."""
+    item = next((i for i in visit.items if i.id == item_id), None)
+    if item is None:
+        raise KeyError(item_id)
+    if not (reason or "").strip():
+        raise ValueError("a reason is required")
+    seg = find_quote(quote, visit.segments)
+    if seg is None:
+        raise ValueError("quote not found in what was said")
+    visit.skips[item_id] = {"reason": reason.strip(), "quote": quote, "translation": translation, "segment": seg}
+    visit.log(f'Not possible: "{item.label}" ({reason.strip()})')
+    return fuse(visit)
 
 
 def open_items(visit: Visit, limit: int = 5) -> list[dict]:
@@ -560,14 +741,25 @@ def open_items(visit: Visit, limit: int = 5) -> list[dict]:
 
 
 def export(visit: Visit) -> dict:
-    """Reonic's suggested output format."""
-    items = {}
+    """Reonic's suggested output format, keyed by the checklist's own item ids ("codes"), so
+    every answer can be written back to Reonic. Choices also carry the ids of the selected
+    parts; photo slots of one Image item are grouped under that item, by part id."""
+    by_id = {i.id: i for i in visit.items}
+    items: dict = {}
     for iid, r in visit.result["items"].items():
+        it = by_id[iid]
         d = {"value": r["value"], "status": r["status"], "evidence": [
-            {k: v for k, v in e.items() if k in ("type", "file", "segment", "quote", "note")}
+            {k: v for k, v in e.items() if k in ("type", "file", "segment", "quote", "translation", "note")}
             for e in r["evidence"]], "confidence": r["confidence"]}
         if r.get("note"):
             d["note"] = r["note"]
-        items[iid] = d
+        if it.part_ids and r["value"] not in (None, "", []):
+            vals = r["value"] if isinstance(r["value"], list) else [r["value"]]
+            d["partIds"] = [it.part_ids[v] for v in vals if v in it.part_ids]
+        if it.part:  # one upload slot of a Reonic Image item
+            slot = items.setdefault(it.code, {"type": "image", "title": it.label.split(": ")[0], "parts": {}})
+            slot["parts"][it.part] = {"title": it.label, **d}
+            continue
+        items[it.code or iid] = {"type": it.type, "title": it.label, **d}
     return {"checklist": visit.schema.get("id"), "items": items,
             "flags": [{"level": f["level"], "text": f["text"]} for f in visit.result["flags"]]}

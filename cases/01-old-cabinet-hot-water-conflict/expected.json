@@ -1,0 +1,24 @@
+{
+  "about": "1960s house. The homeowner says the meter cabinet is fine and hot water comes from a heater under the sink, but the photos show an old cabinet (screw fuses, Ferraris meter) and a boiler with a storage tank: both must be conflicts, with the photo winning the meter cabinet. The timeline answer is corrected mid-sentence. No photo of the heating nameplate or the wall penetrations, and no meter cabinet number: missing.",
+  "items": {
+    "Desired system size in kWp": {"value": "7-10 kWp", "status": "filled"},
+    "Does the customer want smart energy management?": {"value": "Yes", "status": "filled"},
+    "When should the project be carried out?": {"value": "As soon as possible", "status": "filled"},
+    "Competing offer received?": {"value": "No", "status": "filled"},
+    "Is the building listed (heritage protection)?": {"value": "No", "status": "filled"},
+    "Ownership": {"value": "Owner and primary residence", "status": "filled"},
+    "Can scaffolding be put up?": {"value": "Yes", "status": "filled"},
+    "Tile type": {"value": "Frankfurt pan tile", "status": "filled"},
+    "Photo of a roof tile": {"photos_include": ["Gemini_Generated_Image_ud0zlwud0zlwud0z.jpeg"], "status": "filled"},
+    "Photos of the meter cabinet": {"photos_include": ["Gemini_Generated_Image_299wuk299wuk299w.jpeg"], "status": "filled"},
+    "Meter cabinet replacement": {"value": "Yes", "status": "conflict"},
+    "Meter cabinet number": {"status": "missing"},
+    "How is hot water supplied?": {"status": "conflict"},
+    "Is there a solar thermal system?": {"value": "No", "status": "filled"},
+    "Photos of the current heating system: Nameplate of the current heating system": {"status": "missing"},
+    "Wall penetration, outside": {"status": "missing"},
+    "Heat pump location outdoors": {"photos_include": ["Gemini_Generated_Image_qodve7qodve7qodv.jpeg"], "status": "filled"},
+    "How far is the heat pump's location from neighbouring buildings?": {"value": "10-20 m", "status": "filled"}
+  },
+  "flags": ["meter cabinet", "missing photos"]
+}

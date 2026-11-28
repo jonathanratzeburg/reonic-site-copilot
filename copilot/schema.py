@@ -34,6 +34,9 @@ _TYPE_ALIASES = {
     "multi_select": "checkbox", "multiple_choice": "checkbox", "multiselect": "checkbox",
     "photo": "image", "picture": "image", "file": "image", "upload": "image",
     "heading": "title", "header": "title", "info": "description", "paragraph": "description",
+    # Reonic's display-only items (installation checklists): nothing to fill out
+    "plannedlayout": "description", "datasheets": "description", "componentlist": "description",
+    "circuitplan": "description",
 }
 
 
@@ -64,24 +67,73 @@ def _norm_options(raw) -> list[str]:
     return out
 
 
-def _norm_item(raw: dict, seen: set) -> dict:
-    label = str(_first(raw, "label", "title", "question", "name", "text", default="Item"))
-    iid = str(_first(raw, "id", "key", "slug", default=_slug(label)))
+def _unique(iid: str, seen: set) -> str:
     base, n = iid, 2
     while iid in seen:
         iid, n = f"{base}_{n}", n + 1
     seen.add(iid)
-    item = {"id": iid, "type": _norm_type(_first(raw, "type", "kind", "input_type")), "label": label}
-    opts = _norm_options(_first(raw, "options", "choices", "values", "answers"))
-    if opts:
-        item["options"] = opts
+    return iid
+
+
+def _reonic_condition(ca: dict, part_text: dict):
+    """Reonic's conditionalAction ({action: show|hide, condition: {type: partFilled, itemId, partId,
+    filled}}) as a visible_if. Reonic hides a 'show' element until its condition holds, so an
+    unanswered trigger counts as not met there (strict)."""
+    c = ca.get("condition") or {}
+    if c.get("type") != "partFilled" or not c.get("itemId"):
+        return None
+    text = part_text.get(c.get("partId"), c.get("partId"))
+    shown_when_ticked = (ca.get("action", "show") == "show") == bool(c.get("filled", True))
+    cond = {"item": c["itemId"], ("includes_any" if shown_when_ticked else "not_in"): [text]}
+    if ca.get("action", "show") == "show":
+        cond["when_unanswered"] = False
+    return cond
+
+
+def _norm_items(raw: dict, seen: set, part_text: dict) -> list[dict]:
+    """One checklist item. Reonic Image items hold several upload slots ("parts"): each
+    slot becomes its own item, since each is a task of its own (id "<item>.<part>")."""
+    label = str(_first(raw, "label", "title", "question", "name", "text", default="Item"))
+    code = str(_first(raw, "id", "key", "slug", default=_slug(label)))
+    typ = _norm_type(_first(raw, "type", "kind", "input_type"))
     hint = _first(raw, "hint", "help", "description", "tooltip")
-    if hint and item["type"] not in ("description",):
-        item["hint"] = str(hint)
     vis = _first(raw, "visible_if", "visibleIf", "condition", "conditions", "show_if")
-    if vis:
-        item["visible_if"] = vis
-    return item
+    if not vis and isinstance(raw.get("conditionalAction"), dict):
+        vis = _reonic_condition(raw["conditionalAction"], part_text)
+    parts = raw.get("parts") if isinstance(raw.get("parts"), list) else []
+
+    def make(iid, lbl, **extra) -> dict:
+        item = {"id": _unique(iid, seen), "type": typ, "label": lbl, "code": code, **extra}
+        if vis:
+            item["visible_if"] = vis
+        return item
+
+    if typ == "image" and parts:
+        out = []
+        for p in parts:
+            p_title = str(p.get("title") or label)
+            lbl = label if len(parts) == 1 else f"{label}: {p_title}"
+            item = make(f"{code}.{p.get('id')}", lbl, part=p.get("id"), required=bool(p.get("required")))
+            h = p.get("description") or hint
+            if h:
+                item["hint"] = str(h)
+            out.append(item)
+        return out
+
+    item = make(code, label)
+    if parts:  # Reonic Radio/Checkbox: the parts are the options, each with its own id
+        item["options"] = [str(p.get("text", "")) for p in parts]
+        item["part_ids"] = {str(p.get("text", "")): p.get("id") for p in parts}
+        req = raw.get("required")
+        item["required"] = bool(req) if req is not None else any(p.get("required") for p in parts)
+    else:
+        opts = _norm_options(_first(raw, "options", "choices", "values", "answers"))
+        if opts:
+            item["options"] = opts
+        item["required"] = bool(raw.get("required"))
+    if hint and typ not in ("description",):
+        item["hint"] = str(hint)
+    return [item]
 
 
 def _children(node: dict, *keys):
@@ -95,13 +147,35 @@ def _children(node: dict, *keys):
 def normalize(raw: dict) -> dict:
     """Map an arbitrary Block>Segment>Item JSON onto the internal shape."""
     seen: set = set()
+    # Reonic conditions reference option parts by id: collect their texts first
+    part_text: dict = {}
+
+    def collect(node):
+        if isinstance(node, dict):
+            for p in node.get("parts") or []:
+                if isinstance(p, dict) and p.get("id"):
+                    part_text[p["id"]] = str(p.get("text") or p.get("title") or p["id"])
+            for v in node.values():
+                if isinstance(v, (list, dict)):
+                    collect(v)
+        elif isinstance(node, list):
+            for v in node:
+                collect(v)
+    collect(raw)
+
+    def cond_of(node):
+        c = _first(node, "visible_if", "visibleIf", "condition")
+        if not c and isinstance(node.get("conditionalAction"), dict):
+            c = _reonic_condition(node["conditionalAction"], part_text)
+        return c
+
     blocks_raw = _children(raw, "blocks", "sections", "groups", "children") or []
     if not blocks_raw and _children(raw, "items", "fields"):
         blocks_raw = [{"id": "main", "title": raw.get("title", "Checklist"),
                        "segments": [{"id": "main", "title": raw.get("title", "Checklist"),
                                      "items": _children(raw, "items", "fields")}]}]
     blocks = []
-    for b in blocks_raw:
+    for bi, b in enumerate(blocks_raw):
         b_title = str(_first(b, "title", "label", "name", default="Block"))
         segs_raw = _children(b, "segments", "sections", "groups", "children")
         if segs_raw is None:  # block holds items directly
@@ -110,22 +184,29 @@ def normalize(raw: dict) -> dict:
         segments = []
         for s in segs_raw:
             s_title = str(_first(s, "title", "label", "name", default=b_title))
-            items = [_norm_item(i, seen) for i in (_children(s, "items", "fields", "children") or [])
-                     if isinstance(i, dict)]
+            items = [it for i in (_children(s, "items", "fields", "children") or []) if isinstance(i, dict)
+                     for it in _norm_items(i, seen, part_text)]
             seg = {"id": str(_first(s, "id", default=_slug(s_title))), "title": s_title, "items": items}
-            if _first(s, "visible_if", "visibleIf", "condition"):
-                seg["visible_if"] = _first(s, "visible_if", "visibleIf", "condition")
+            if cond_of(s):
+                seg["visible_if"] = cond_of(s)
             segments.append(seg)
-        blk = {"id": str(_first(b, "id", default=_slug(b_title))), "title": b_title, "segments": segments}
-        if _first(b, "visible_if", "visibleIf", "condition"):
-            blk["visible_if"] = _first(b, "visible_if", "visibleIf", "condition")
+        # block names can repeat in Reonic (e.g. two "Step 1 - Grid operator registration"): ids must not
+        blk = {"id": str(_first(b, "id", default=f"b{bi + 1}_{_slug(b_title)}")), "title": b_title,
+               "segments": segments}
+        if cond_of(b):
+            blk["visible_if"] = cond_of(b)
         blocks.append(blk)
-    return {"id": str(raw.get("id", "checklist")), "title": str(raw.get("title", "Site visit checklist")),
-            "blocks": blocks}
+    name = _first(raw, "title", "name", default="Site visit checklist")
+    return {"id": str(raw.get("id") or raw.get("type") or "checklist"), "title": str(name),
+            "type": raw.get("type"), "blocks": blocks}
+
+
+REONIC_EXAMPLE = ROOT / "data" / "reonic-challenge" / "data_reonic_big_hack" / "checklist.example.en.json"
 
 
 def load(path: str | os.PathLike | None = None) -> dict:
-    path = path or os.getenv("CHECKLIST_SCHEMA") or SAMPLE_SCHEMA
+    """CHECKLIST_SCHEMA, else Reonic's example checklist when its data is unpacked, else our sample."""
+    path = path or os.getenv("CHECKLIST_SCHEMA") or (REONIC_EXAMPLE if REONIC_EXAMPLE.exists() else SAMPLE_SCHEMA)
     p = pathlib.Path(path)
     if not p.is_absolute():
         p = ROOT / p
@@ -144,13 +225,20 @@ class FlatItem:
     options: list[str] = field(default_factory=list)
     hint: str | None = None
     conditions: list = field(default_factory=list)  # visible_if of block, segment, item
+    code: str = ""                 # the id in Reonic's checklist: what an answer is written back to
+    part: str | None = None        # Image slot: the Reonic part id within `code`
+    part_ids: dict = field(default_factory=dict)   # option text -> Reonic part id (Radio/Checkbox)
+    required: bool = False         # Reonic: needed before the segment can be completed
+    block_id: str = ""
 
     def brief(self) -> dict:
         d = {"id": self.id, "type": self.type, "label": self.label, "segment": self.segment}
         if self.options:
             d["options"] = self.options
         if self.hint:
-            d["hint"] = self.hint
+            d["hint"] = self.hint[:300]
+        if self.required:
+            d["required"] = True
         return d
 
 
@@ -162,7 +250,9 @@ def flatten(schema: dict) -> list[FlatItem]:
                 conds = [c for c in (b.get("visible_if"), s.get("visible_if"), i.get("visible_if")) if c]
                 out.append(FlatItem(id=i["id"], type=i["type"], label=i["label"], block=b["title"],
                                     segment=s["title"], options=i.get("options", []),
-                                    hint=i.get("hint"), conditions=conds))
+                                    hint=i.get("hint"), conditions=conds, code=i.get("code", i["id"]),
+                                    part=i.get("part"), part_ids=i.get("part_ids", {}),
+                                    required=bool(i.get("required")), block_id=b.get("id", b["title"])))
     return out
 
 
@@ -185,8 +275,10 @@ def condition_met(cond, values: dict) -> bool:
     if "any" in cond:
         return any(condition_met(c, values) for c in cond["any"])
     ref = cond.get("item") or cond.get("field") or cond.get("id")
-    if not ref or ref not in values or values[ref] in (None, "", []):
+    if not ref:
         return True
+    if ref not in values or values[ref] in (None, "", []):
+        return bool(cond.get("when_unanswered", True))
     have = _as_list(values[ref])
     if "equals" in cond:
         return str(cond["equals"]).lower() in have
