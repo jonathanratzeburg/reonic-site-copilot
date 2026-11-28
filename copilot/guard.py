@@ -45,9 +45,12 @@ DEFAULT_LIMITS = [
     ("DELETE", r"^/api/visits/[^/]+/photos/[^/]+$", 60, 60),
     ("POST", r"^/api/visits/[^/]+/signatures/[^/]+$", 30, 60),
     ("POST", r"^/api/visits/[^/]+/items/[^/]+/not-possible$", 60, 60),
+    ("POST", r"^/api/visits/[^/]+/extract-live$", 20, 60),
+    ("GET", r"^/api/visits/[^/]+/followup$", 30, 60),
     ("POST", r"^/api/visits/[^/]+/push$", 10, 60),
     ("POST", r"^/api/translate$", 30, 60),
     ("POST", r"^/api/frames/[^/]+$", 120, 60),
+    ("POST", r"^/api/live/[^/]+/focus$", 60, 60),
     ("WS", r"^/ws/call$", 10, 60),
 ]
 

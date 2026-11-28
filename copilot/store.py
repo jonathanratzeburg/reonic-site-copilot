@@ -111,6 +111,7 @@ class VisitStore:
             "blocks_off": sorted(v.blocks_off),
             "events": v.events[-200:],
             "progress": v.progress,
+            "live_extracted_up_to": v.live_extracted_up_to,
         }
         summary = _visit_summary(v)
         with self._lock:
@@ -140,7 +141,7 @@ class VisitStore:
                         json.dumps(summary, ensure_ascii=False),
                     ),
                 )
-                # Sync photos
+                # Sync photos without rewriting unchanged JPEG BLOBs on every fuse()
                 keep_photos = list(v.photos.keys())
                 if keep_photos:
                     placeholders = ",".join("?" for _ in keep_photos)
@@ -150,22 +151,35 @@ class VisitStore:
                     )
                 else:
                     self._conn.execute("DELETE FROM visit_photos WHERE visit_id = ?", (v.id,))
+                existing_photos = {
+                    r["name"]: (r["source"], r["analysis_json"], r["sort_idx"])
+                    for r in self._conn.execute(
+                        "SELECT name, source, analysis_json, sort_idx FROM visit_photos WHERE visit_id = ?",
+                        (v.id,),
+                    )
+                }
                 for idx, (name, p) in enumerate(v.photos.items()):
                     analysis_json = json.dumps(p["analysis"], ensure_ascii=False) if p.get("analysis") is not None else None
-                    self._conn.execute(
-                        """
-                        INSERT INTO visit_photos (visit_id, name, source, bytes, analysis_json, sort_idx)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(visit_id, name) DO UPDATE SET
-                            source = excluded.source,
-                            bytes = excluded.bytes,
-                            analysis_json = excluded.analysis_json,
-                            sort_idx = excluded.sort_idx
-                        """,
-                        (v.id, name, p["source"], sqlite3.Binary(p["bytes"]), analysis_json, idx),
-                    )
+                    prev_meta = existing_photos.get(name)
+                    if prev_meta is None:
+                        self._conn.execute(
+                            """
+                            INSERT INTO visit_photos (visit_id, name, source, bytes, analysis_json, sort_idx)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                            """,
+                            (v.id, name, p["source"], sqlite3.Binary(p["bytes"]), analysis_json, idx),
+                        )
+                    elif prev_meta != (p["source"], analysis_json, idx):
+                        self._conn.execute(
+                            """
+                            UPDATE visit_photos
+                            SET source = ?, analysis_json = ?, sort_idx = ?
+                            WHERE visit_id = ? AND name = ?
+                            """,
+                            (p["source"], analysis_json, idx, v.id, name),
+                        )
 
-                # Sync signatures
+                # Sync signatures without rewriting unchanged PNG BLOBs
                 keep_sigs = list(v.signatures.keys())
                 if keep_sigs:
                     placeholders = ",".join("?" for _ in keep_sigs)
@@ -175,7 +189,17 @@ class VisitStore:
                     )
                 else:
                     self._conn.execute("DELETE FROM visit_signatures WHERE visit_id = ?", (v.id,))
+                existing_sigs = {
+                    r["item_id"]: (r["signer"], r["ts"])
+                    for r in self._conn.execute(
+                        "SELECT item_id, signer, ts FROM visit_signatures WHERE visit_id = ?",
+                        (v.id,),
+                    )
+                }
                 for item_id, sig in v.signatures.items():
+                    sig_key = (sig.get("signer", ""), sig["ts"])
+                    if existing_sigs.get(item_id) == sig_key:
+                        continue
                     self._conn.execute(
                         """
                         INSERT INTO visit_signatures (visit_id, item_id, signer, ts, bytes)
@@ -227,6 +251,7 @@ class VisitStore:
             progress=prog,
             events=data.get("events") or [],
             version=max(0, int(row["version"]) - 1),  # fuse() increments version back to stored version
+            live_extracted_up_to=int(data.get("live_extracted_up_to", -1)),
         )
         for pr in photo_rows:
             v.photos[pr["name"]] = {

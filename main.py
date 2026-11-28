@@ -165,9 +165,13 @@ def _state(v: engine.Visit) -> dict:
         "id": v.id, "title": v.title, "created": v.created, "updated": v.updated,
         "version": v.version, "progress": v.progress,
         "result": v.result, "counts": engine.status_counts(v),
+        "readiness": engine.readiness(v),
+        "segments_open": engine.open_segments(v),
         "photos": [{"name": n, "source": p["source"],
                     "caption": (p.get("analysis") or {}).get("caption", ""),
                     "quality": (p.get("analysis") or {}).get("quality"),
+                    "boxes": engine.photo_boxes(p.get("analysis")),
+                    "specs": engine.photo_specs(p.get("analysis")),
                     "slot_id": v.photo_slots.get(n),
                     "assigned_slots": photo_to_slots.get(n, [])}
                    for n, p in v.photos.items()],
@@ -212,6 +216,11 @@ async def _translate_batch(lang_code: str, texts: list[str]) -> dict[str, str]:
                 [f"Translate to {lang_label}:\n{json.dumps(missing, ensure_ascii=False)}"],
                 model=gemini.FAST_MODEL,
                 retries=1,
+                response_schema={
+                    "type": "object",
+                    "properties": {"translations": {"type": "array", "items": {"type": "string"}}},
+                    "required": ["translations"],
+                },
             )
             translated = out.get("translations") if isinstance(out, dict) else None
             if isinstance(translated, list) and len(translated) == len(missing):
@@ -493,6 +502,8 @@ async def add_photos(visit_id: str, photos: list[UploadFile] = File(...), slot_i
             v.progress["stage"] = "done"
         engine.fuse(v)
         v.log(f"Added {len(names)} photo(s), checklist updated")
+        if focus is not None:
+            await _notify_live_update(v, focus.id, f'Photo added for "{focus.label}"')
     asyncio.create_task(run())
     return {"added": names, "rejected": rejected, "slot_id": focus.id if focus else None}
 
@@ -535,6 +546,9 @@ async def correct_item(visit_id: str, item_id: str, body: Correction):
         engine.correct(v, item_id, body.value, body.note or "Corrected by user")
     except (KeyError, ValueError) as exc:
         raise fastapi.HTTPException(400, str(exc))
+    it = _item(v, item_id)
+    if it is not None and body.value not in (None, "", []):
+        await _notify_live_update(v, item_id, f'User set "{it.label}" = {engine._fmt(body.value)}')
     return _state(v)
 
 
@@ -549,7 +563,30 @@ async def mark_item_not_possible(visit_id: str, item_id: str, body: NotPossibleI
         engine.mark_not_possible_manual(v, item_id, body.reason)
     except (KeyError, ValueError) as exc:
         raise fastapi.HTTPException(400, str(exc))
+    it = _item(v, item_id)
+    if it is not None:
+        await _notify_live_update(v, item_id, f'User marked "{it.label}" not possible ({body.reason.strip()})')
     return _state(v)
+
+
+@app.get("/api/visits/{visit_id}/followup")
+async def get_followup(visit_id: str, lang: str = "en"):
+    v = _visit(visit_id)
+    code = _norm_lang(lang)
+    label_map: dict[str, str] = {}
+    if code != "en":
+        open_labels = [it.label for it, r in engine.script_items(v) if r["status"] in engine.OPEN_STATUSES]
+        if open_labels:
+            label_map = await _translate_batch(code, open_labels)
+    return engine.followup_message(v, code, label_map)
+
+
+@app.post("/api/visits/{visit_id}/extract-live")
+async def extract_live(visit_id: str):
+    """Run transcript extraction over live-call STT segments so casual multi-fact answers are never lost."""
+    v = _visit(visit_id)
+    added = await engine.extract_live_transcript(v, fast=False)
+    return {**_state(v), "extracted": added}
 
 
 class SignatureIn(BaseModel):
@@ -647,9 +684,12 @@ class Live:
     frame: bytes | None = None
     frame_ts: float = 0.0
     frame_event: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
-    findings: list = dataclasses.field(default_factory=list)  # camera watch results not yet spoken
+    findings: list = dataclasses.field(default_factory=list)  # camera watch / UI updates not yet spoken
     watching: bool = False
     watch_busy: bool = False
+    extract_busy: bool = False
+    live_turns_since_extract: int = 0
+    detected_segment: str | None = None
     user_turn: int | None = None
     user_turn_open: bool = False
     frame_n: int = 0
@@ -665,6 +705,43 @@ async def _push(live: Live, payload: dict) -> None:
             await live.websocket.send_json(payload)
         except Exception:
             pass
+
+
+async def _notify_live_update(visit: engine.Visit, item_id: str, summary: str) -> None:
+    """Sync manual UI edits (quick chips, conflict resolution, targeted photos) back to active live calls."""
+    for live in list(LIVE.values()):
+        if live.visit.id != visit.id:
+            continue
+        live.findings.append({"user_updated": summary})
+        if live.focus == item_id:
+            st = visit.result.get("items", {}).get(item_id, {}).get("status")
+            if st not in engine.OPEN_STATUSES:
+                await _next(live, item_id)
+
+
+def _schedule_live_extract(live: Live, fast: bool = True) -> None:
+    if live.extract_busy or not gemini.available():
+        return
+    live_segs = [s for s in live.visit.segments if s.get("source") == "live" and s.get("text")]
+    if not live_segs or max(int(s["idx"]) for s in live_segs) <= live.visit.live_extracted_up_to:
+        return
+    live.extract_busy = True
+    live.live_turns_since_extract = 0
+
+    async def _run():
+        try:
+            added = await engine.extract_live_transcript(live.visit, fast=fast)
+            if added:
+                await _push(live, {"type": "live_extracted", "added": added})
+        except Exception as exc:
+            log.warning("live transcript extraction failed: %s", exc)
+        finally:
+            live.extract_busy = False
+
+    try:
+        asyncio.get_running_loop().create_task(_run())
+    except RuntimeError:
+        live.extract_busy = False
 
 
 class TranscriptTap:
@@ -692,11 +769,14 @@ class TranscriptTap:
                 else:
                     live.user_turn = turn
                     live.user_turn_open = True
+                    live.live_turns_since_extract += 1
                     segs.append({"idx": (segs[-1]["idx"] + 1) if segs else 0, "speaker": "On site",
                                  "text": data["text"].strip(), "source": "live", "lang": live.lang})
             elif msg_type == "agent_text" or (
                 msg_type == "event" and data.get("event") in ("end_of_turn", "push_to_llm", "llm_started")
             ):
+                if live.user_turn_open and live.live_turns_since_extract >= 4:
+                    _schedule_live_extract(live, fast=True)
                 live.user_turn_open = False
         return await self._ws.send_json(data, *a, **kw)
 
@@ -786,10 +866,23 @@ async def _watch(live: Live) -> None:
             engine.fuse(v)
             name = None
         await _push(live, {"type": "watch", "coach": a.get("coach", ""), "caption": a.get("caption", ""),
-                           "captured": labels if name else [], "quality": a.get("quality")})
+                           "captured": labels if name else [], "quality": a.get("quality"),
+                           "specs": engine.photo_specs(a), "boxes": engine.photo_boxes(a)})
         if name:
-            live.findings.append({"captured": labels, "caption": a.get("caption", ""),
-                                  "risks": a.get("risks") or []})
+            finding = {"captured": labels, "caption": a.get("caption", ""), "risks": a.get("risks") or []}
+            specs = engine.photo_specs(a)
+            if specs:
+                finding["specs"] = specs
+            # Camera-led room detection: notice if the installer moved to a different checklist segment
+            cur_item = _item(v, live.focus)
+            for s in a.get("slots") or []:
+                slot_it = _item(v, s.get("item_id"))
+                if slot_it and (cur_item is None or slot_it.segment != cur_item.segment):
+                    if any(seg["segment"] == slot_it.segment for seg in engine.open_segments(v)):
+                        live.detected_segment = slot_it.segment
+                        finding["detected_segment"] = slot_it.segment
+                        break
+            live.findings.append(finding)
     except Exception as exc:
         log.warning("watch failed: %s", exc)
     finally:
@@ -818,10 +911,11 @@ def _schema(props: dict, req=()) -> dict:
 TOOL_SPECS = [
     ("get_next_item",
      "Get the next open checklist item to ask about, in checklist order, with its options. It also returns new "
-     "camera findings and high risks. Call it at the start, after every answer, and when you re-engage after a "
-     "silence. To put an item off for later, pass after_item_id: you get the item after it, and the skipped one "
-     "comes back at the end.",
-     _schema({"after_item_id": {"type": "string", "description": "optional: item to skip for now"}})),
+     "camera findings and high risks. Call it after every answer and when you re-engage after a silence. "
+     "Pass segment to stay in the room/section the installer just walked into. To put an item off for later, "
+     "pass after_item_id: you get the item after it, and the skipped one comes back at the end.",
+     _schema({"after_item_id": {"type": "string", "description": "optional: item to skip for now"},
+              "segment": {"type": "string", "description": "optional: prioritize open items in this room/section"}})),
     ("focus_item",
      "Switch to a different checklist item than the one get_next_item gave you, e.g. when the installer says "
      "'let's do the heating first'. Also tells the camera what is being photographed.",
@@ -890,6 +984,16 @@ def _prompt(live: Live) -> str:
         if live.lang != "en" else
         "- Speak in English unless the installer switches to another language."
     )
+    first = engine.next_item(v)
+    if first:
+        opts = f" Options: {', '.join(first['options'])}." if first.get("options") else ""
+        start_block = (
+            f"\nSTARTING ITEM (already loaded — greet briefly and ask this right away without calling get_next_item first):\n"
+            f"- {first['label']} (type: {first['type']}, section: {first['section']}, {first['progress']}).{opts}\n"
+            f"  Use item_id \"{first['item_id']}\" when calling record_answer / check_camera / mark_not_possible."
+        )
+    else:
+        start_block = "\nSTARTING ITEM: All checklist items are already done — confirm and call finish_check."
     return f"""\
 {strict_lang}
 
@@ -899,7 +1003,7 @@ Your job: guide the installer step by step in {lang_label} until every item of t
 (or explained) before they leave the house.
 
 Current checklist: {c['filled']} filled, {c['missing']} missing, {c['conflict']} conflicts, {c['needs human']} need a
-human, {c['not possible']} marked not possible.
+human, {c['not possible']} marked not possible.{start_block}
 
 LANGUAGE
 {stay_in_lang}
@@ -909,7 +1013,9 @@ LANGUAGE
   reasons in English. quote = the speaker's exact words in the language they spoke; translation = English translation.
 
 THE SCRIPT: go through every item, one at a time
-1. Call get_next_item. Ask about that ONE item with a short, natural question.
+1. Start with STARTING ITEM above; after each answer or skip, use the "next" item returned or call get_next_item.
+   If the camera spots a different room (detected_segment) or the installer walks into another area, follow that room
+   by passing segment to get_next_item.
    Photo items: ask them to point the camera at it (cover open, good light), then call check_camera.
 2. When they answer:
    - Clear and it fits: call record_answer. Confirm in a few words ("Got it: old cabinet.") and move on to the
@@ -968,9 +1074,9 @@ async def _set_focus(live: Live, item_id: str | None) -> None:
                        "n": ids.index(it.id) + 1 if it.id in ids else None, "total": len(ids), "done": done})
 
 
-async def _next(live: Live, after: str | None = None) -> dict | None:
-    """Next open item in script order; the UI and camera follow it."""
-    nxt = engine.next_item(live.visit, after)
+async def _next(live: Live, after: str | None = None, segment: str | None = None) -> dict | None:
+    """Next open item in script order (optionally prioritizing a room/segment); UI and camera follow it."""
+    nxt = engine.next_item(live.visit, after, segment=segment)
     if nxt:
         await _set_focus(live, nxt["item_id"])
     return nxt
@@ -981,7 +1087,9 @@ async def _on_tool(live: Live, handle, input_handle=None) -> None:
     log.info("tool %s %s", handle.name, args)
     try:
         if handle.name == "get_next_item":
-            nxt = await _next(live, args.get("after_item_id") or None)
+            seg = args.get("segment") or live.detected_segment
+            live.detected_segment = None
+            nxt = await _next(live, args.get("after_item_id") or None, segment=seg)
             findings, live.findings = live.findings, []
             high = [f["text"] for f in v.result["flags"] if f["level"] == "high"][:3]
             await handle.send_json({"next": nxt, "all_done": nxt is None, "new_camera_findings": findings,
@@ -1008,8 +1116,10 @@ async def _on_tool(live: Live, handle, input_handle=None) -> None:
             q = a.get("quality") or {}
             coach = a.get("coach") or a.get("caption") or ""
             risks = [r["text"] for r in a.get("risks") or [] if r.get("level") == "high"]
+            specs = engine.photo_specs(a)
             await _push(live, {"type": "watch", "coach": coach, "caption": a.get("caption", ""),
-                               "captured": labels if name else [], "quality": q})
+                               "captured": labels if name else [], "quality": q,
+                               "specs": specs, "boxes": engine.photo_boxes(a)})
             focus_done = live.focus and v.result["items"].get(live.focus, {}).get("status") not in engine.OPEN_STATUSES
             await handle.send_json({
                 "saved": bool(name),
@@ -1017,6 +1127,7 @@ async def _on_tool(live: Live, handle, input_handle=None) -> None:
                 "coach": coach,
                 "issues": q.get("issues") or [],
                 "high_risks": risks,
+                "specs": specs,
                 "respond_in": lang_label,
                 "next": (await _next(live, live.focus)) if focus_done else None,
             })
@@ -1213,7 +1324,9 @@ async def ws_call(websocket: fastapi.WebSocket):
         lang = _norm_lang(msg.get("language"))
         sid = str(msg.get("sid") or "")
         sid = sid if len(sid) >= 16 else secrets.token_urlsafe(16)  # frames are posted to /api/frames/{sid}
+        first_open = engine.next_item(v)
         live = Live(sid=sid, visit=v, websocket=tap,
+                    focus=first_open["item_id"] if first_open else None,
                     watching=bool(msg.get("watch")), lang=lang)
         v.language = lang
         LIVE[live.sid] = live
@@ -1268,6 +1381,7 @@ async def ws_call(websocket: fastapi.WebSocket):
             live.visit.log("Live call ended")
             LIVE.pop(live.sid, None)
             live.websocket = None
+            _schedule_live_extract(live, fast=False)
 
 
 @app.post("/api/live/{sid}/watch")
@@ -1277,6 +1391,34 @@ async def set_watch(sid: str, on: bool = True):
         raise fastapi.HTTPException(404, "No live call")
     live.watching = on
     return {"watching": on}
+
+
+class LiveFocusIn(BaseModel):
+    item_id: str | None = None
+    segment: str | None = None
+
+
+@app.post("/api/live/{sid}/focus")
+async def set_live_focus(sid: str, body: LiveFocusIn):
+    """Steer a live call's camera/checklist focus to a chosen item or room/segment."""
+    live = LIVE.get(sid)
+    if live is None:
+        raise fastapi.HTTPException(404, "No live call")
+    if body.item_id:
+        it = _item(live.visit, body.item_id)
+        if it is None:
+            raise fastapi.HTTPException(400, "Unknown item_id")
+        await _set_focus(live, it.id)
+        live.findings.append({"user_switched_focus": it.label})
+        return {"item_id": it.id, "segment": it.segment, "label": it.label}
+    if body.segment:
+        live.detected_segment = body.segment
+        nxt = await _next(live, segment=body.segment)
+        if nxt is None:
+            raise fastapi.HTTPException(400, "No open items in segment")
+        live.findings.append({"user_switched_room": body.segment})
+        return {"item_id": nxt["item_id"], "segment": nxt["section"], "label": nxt["label"]}
+    raise fastapi.HTTPException(400, "Provide item_id or segment")
 
 
 # index.html at "/", app files at /static, gradbot audio JS at /static/js

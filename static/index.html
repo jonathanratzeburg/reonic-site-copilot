@@ -127,6 +127,7 @@
       </button>
     </div>
     <div class="kyc-rail-bar" id="railProgress"><div class="kyc-rail-bar-fill" id="progressBar"></div></div>
+    <div class="kyc-room-strip" id="roomStrip" aria-label="Sections"></div>
     <button class="kyc-flag-bar" id="flagBar" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
       <span id="flagBarText"></span>
@@ -371,7 +372,11 @@
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
   </button>
   <div class="lightbox-frame">
-    <img id="lightImg" alt="Site photo preview" />
+    <div class="lightbox-stage" id="lightStage">
+      <img id="lightImg" alt="Site photo preview" />
+      <div class="lightbox-boxes" id="lightBoxes"></div>
+    </div>
+    <div class="lightbox-meta" id="lightMeta" hidden></div>
   </div>
 </div>
 
@@ -608,6 +613,14 @@ const I18N_X = {
     deleteVisit: "Delete visit", deletePhoto: "Delete photo", slotAuto: "Auto (AI)",
     photoDeleted: "Photo deleted", visitSaved: "Visit label saved", noVisitsYet: "No saved visits yet.",
     newEmptyVisit: "New empty visit",
+    readyQuote: "Quote-ready", readyReview: "Needs confirmation", readyBlocked: "Offer blocked",
+    readySub: "{kd} of {kt} key items · {opt} optional open",
+    offerBlockers: "Offer blockers", followupBtn: "Homeowner follow-up", copyFollowup: "Copy message",
+    followupCopied: "Follow-up copied to clipboard", callouts: "callouts", callout: "callout",
+    hideBoxes: "Hide callouts", showBoxes: "Show callouts",
+    lowLightHint: "Dark spot detected — tap the flashlight icon for a sharper photo.",
+    reconnecting: "Reconnecting…", reconnected: "Voice call reconnected.",
+    photoRetake: "Retake needed: {issues}",
   },
   es: {
     report: "Informe", notPossible: "No posible", thisProject: "Este proyecto:",
@@ -640,6 +653,14 @@ const I18N_X = {
     deleteVisit: "Eliminar visita", deletePhoto: "Eliminar foto", slotAuto: "Auto (IA)",
     photoDeleted: "Foto eliminada", visitSaved: "Etiqueta guardada", noVisitsYet: "Aún no hay visitas guardadas.",
     newEmptyVisit: "Nueva visita vacía",
+    readyQuote: "Listo para presupuesto", readyReview: "Requiere confirmación", readyBlocked: "Presupuesto bloqueado",
+    readySub: "{kd} de {kt} puntos clave · {opt} opcionales pendientes",
+    offerBlockers: "Bloqueos del presupuesto", followupBtn: "Mensaje al cliente", copyFollowup: "Copiar mensaje",
+    followupCopied: "Mensaje copiado al portapapeles", callouts: "marcas", callout: "marca",
+    hideBoxes: "Ocultar marcas", showBoxes: "Mostrar marcas",
+    lowLightHint: "Poca luz detectada: activa la linterna para una foto más nítida.",
+    reconnecting: "Reconectando…", reconnected: "Llamada reconectada.",
+    photoRetake: "Repetir foto: {issues}",
   },
   de: {
     report: "Bericht", notPossible: "Nicht möglich", thisProject: "Dieses Projekt:",
@@ -672,6 +693,14 @@ const I18N_X = {
     deleteVisit: "Termin löschen", deletePhoto: "Foto löschen", slotAuto: "Auto (KI)",
     photoDeleted: "Foto gelöscht", visitSaved: "Bezeichnung gespeichert", noVisitsYet: "Noch keine gespeicherten Termine.",
     newEmptyVisit: "Neuer leerer Termin",
+    readyQuote: "Angebotsbereit", readyReview: "Bestätigung nötig", readyBlocked: "Angebot blockiert",
+    readySub: "{kd} von {kt} Pflichtpunkten · {opt} optional offen",
+    offerBlockers: "Angebots-Blocker", followupBtn: "Kunden-Nachfrage", copyFollowup: "Nachricht kopieren",
+    followupCopied: "Nachricht kopiert", callouts: "Markierungen", callout: "Markierung",
+    hideBoxes: "Markierungen aus", showBoxes: "Markierungen ein",
+    lowLightHint: "Wenig Licht erkannt — Taschenlampe einschalten für ein schärferes Foto.",
+    reconnecting: "Verbinde erneut…", reconnected: "Sprachanruf wieder verbunden.",
+    photoRetake: "Neu aufnehmen: {issues}",
   },
   fr: {
     report: "Rapport", notPossible: "Impossible", thisProject: "Ce projet :",
@@ -704,6 +733,14 @@ const I18N_X = {
     deleteVisit: "Supprimer la visite", deletePhoto: "Supprimer la photo", slotAuto: "Auto (IA)",
     photoDeleted: "Photo supprimée", visitSaved: "Nom enregistré", noVisitsYet: "Aucune visite enregistrée.",
     newEmptyVisit: "Nouvelle visite vide",
+    readyQuote: "Prêt pour devis", readyReview: "À confirmer", readyBlocked: "Devis bloqué",
+    readySub: "{kd} sur {kt} points clés · {opt} optionnels ouverts",
+    offerBlockers: "Points bloquants", followupBtn: "Relance client", copyFollowup: "Copier le message",
+    followupCopied: "Message copié", callouts: "repères", callout: "repère",
+    hideBoxes: "Masquer repères", showBoxes: "Afficher repères",
+    lowLightHint: "Zone sombre détectée — activez la lampe torche pour une photo plus nette.",
+    reconnecting: "Reconnexion…", reconnected: "Appel reconnecté.",
+    photoRetake: "Photo à reprendre : {issues}",
   },
   pt: {
     report: "Relatório", notPossible: "Não possível", thisProject: "Este projeto:",
@@ -736,6 +773,14 @@ const I18N_X = {
     deleteVisit: "Eliminar visita", deletePhoto: "Eliminar foto", slotAuto: "Auto (IA)",
     photoDeleted: "Foto eliminada", visitSaved: "Identificação guardada", noVisitsYet: "Ainda sem visitas guardadas.",
     newEmptyVisit: "Nova visita vazia",
+    readyQuote: "Pronto para orçamento", readyReview: "A confirmar", readyBlocked: "Orçamento bloqueado",
+    readySub: "{kd} de {kt} pontos-chave · {opt} opcionais em aberto",
+    offerBlockers: "Bloqueios do orçamento", followupBtn: "Mensagem ao cliente", copyFollowup: "Copiar mensagem",
+    followupCopied: "Mensagem copiada", callouts: "marcações", callout: "marcação",
+    hideBoxes: "Ocultar marcações", showBoxes: "Mostrar marcações",
+    lowLightHint: "Pouca luz detetada — ative a lanterna para uma foto mais nítida.",
+    reconnecting: "A reconectar…", reconnected: "Chamada reconectada.",
+    photoRetake: "Repetir foto: {issues}",
   },
 };
 for (const [l, v] of Object.entries(I18N_X)) Object.assign(I18N[l] || (I18N[l] = {}), v);
@@ -841,6 +886,7 @@ async function ensureDynamicTranslations(s) {
   for (const p of s.photos || []) {
     if (p.caption && !cache[p.caption] && !failed.has(p.caption)) needed.add(p.caption);
     for (const iss of p.quality?.issues || []) if (iss && !cache[iss] && !failed.has(iss)) needed.add(iss);
+    for (const bx of p.boxes || []) if (bx.label && !cache[bx.label] && !failed.has(bx.label)) needed.add(bx.label);
   }
   if (!needed.size) return;
   translatingBatch = true;
@@ -1042,6 +1088,24 @@ function render(s) {
   const firstOpen = ordered.find(({ r }) => ["conflict", "needs human", "missing"].includes(r.status))?.it.id || null;
   const activeId = (currentItem && items[currentItem]) ? currentItem : firstOpen;
   const activeIdx = activeId ? ordered.findIndex((x) => x.it.id === activeId) : -1;
+  const activeSeg = activeIdx >= 0 ? ordered[activeIdx].seg.title : null;
+
+  // Room / section quick-jump strip (shown when >1 section has open items)
+  const openSegs = s.segments_open || [];
+  const roomStrip = $("roomStrip");
+  if (roomStrip) {
+    if (openSegs.length > 1) {
+      roomStrip.classList.add("show");
+      roomStrip.innerHTML = openSegs.map((sg) => {
+        const short = String(sg.segment || "").includes(": ") ? sg.segment.split(": ").slice(1).join(": ") : sg.segment;
+        const isAct = activeSeg && sg.segment === activeSeg;
+        return `<button type="button" class="kyc-room-chip ${isAct ? "active" : ""}" data-room-seg="${esc(sg.segment)}" data-room-first="${esc(sg.first_open_id || "")}">${esc(short)} (${num(sg.open)})</button>`;
+      }).join("");
+    } else {
+      roomStrip.classList.remove("show");
+      roomStrip.innerHTML = "";
+    }
+  }
   const compactIds = new Set();
   if (activeIdx >= 0) {
     compactIds.add(ordered[activeIdx].it.id);
@@ -1088,10 +1152,20 @@ function render(s) {
       const autoText = !p.slot_id && aiSlots.length ? `${t("slotAuto")} · ${aiSlots[0]}` : t("slotAuto");
       const slotOpts = `<option value="" ${!p.slot_id ? "selected" : ""}>${esc(autoText)}</option>` +
         photoSlots.map((sl) => `<option value="${esc(sl.id)}" ${p.slot_id === sl.id ? "selected" : ""}>${esc(cleanLabel(sl.label))}</option>`).join("");
-      return `<figure class="photo-card"><div class="photo-thumb"><img src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(p.name)}" alt="${esc(p.name)}" data-zoom />` +
-        `${p.source === "live" ? `<span class="photo-live-tag">${esc(t("live"))}</span>` : ""}</div>` +
+      const boxes = p.boxes || [];
+      const specs = p.specs || [];
+      const hasHighBox = boxes.some((b) => b.level === "high" || b.level === "medium");
+      const boxBadge = boxes.length
+        ? `<span class="photo-box-tag ${hasHighBox ? "" : "info"}">${num(boxes.length)} ${esc(boxes.length === 1 ? t("callout") : t("callouts"))}</span>`
+        : "";
+      const specsHtml = specs.length
+        ? `<div class="photo-specs">${specs.slice(0, 4).map((sp) => `<span class="photo-spec-pill">${esc(sp.label)}: ${esc(sp.value)}</span>`).join("")}</div>`
+        : "";
+      return `<figure class="photo-card"><div class="photo-thumb"><img src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(p.name)}" alt="${esc(p.name)}" data-zoom data-photo-name="${esc(p.name)}" />` +
+        `${p.source === "live" ? `<span class="photo-live-tag">${esc(t("live"))}</span>` : ""}${boxBadge}</div>` +
         `<figcaption><div class="photo-name" title="${esc(p.name)}">${esc(p.name)}</div>` +
         `<div class="photo-caption">${esc(p.caption ? tr(p.caption) : t("analyzing"))}</div>` +
+        `${specsHtml}` +
         `${bad ? `<div class="photo-issues">${esc(issuesText)}</div>` : ""}` +
         `<div class="photo-card-controls"><select class="select photo-slot-select" data-photo-slot="${esc(p.name)}" aria-label="Photo slot">${slotOpts}</select>` +
         `<button class="btn btn-ghost btn-icon photo-del-btn" type="button" data-photo-del="${esc(p.name)}" title="${esc(t("deletePhoto"))}" aria-label="${esc(t("deletePhoto"))}">` +
@@ -1155,7 +1229,7 @@ function stepHtml(it, r, { isCurrent, isNextUp, isCompact, isExpanded }) {
     ? `api/visits/${encodeURIComponent(visitId)}/signatures/${encodeURIComponent(it.id)}?v=${num(version)}`
     : "";
   const thumb = (isPhoto && Array.isArray(r.value) && r.value.length)
-    ? `<img class="step-thumb" src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(r.value[0])}" alt="" data-zoom />`
+    ? `<img class="step-thumb" src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(r.value[0])}" alt="" data-zoom data-photo-name="${esc(r.value[0])}" />`
     : sigUrl
       ? `<img class="step-sig-thumb" src="${sigUrl}" alt="${esc(label)}" data-zoom />`
       : "";
@@ -1191,7 +1265,7 @@ function stepHtml(it, r, { isCurrent, isNextUp, isCompact, isExpanded }) {
 
   let ev = "";
   for (const e of r.evidence || []) {
-    if (e.type === "photo") ev += `<img title="${esc(e.detail || e.file)}" alt="${esc(e.file)}" src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(e.file)}" data-zoom />`;
+    if (e.type === "photo") ev += `<img title="${esc(e.detail || e.file)}" alt="${esc(e.file)}" src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(e.file)}" data-zoom data-photo-name="${esc(e.file)}" />`;
     else if (e.type === "transcript") ev += `<span class="quote" data-seg="${esc(e.segment)}"><span class="quote-idx">#${esc(e.segment)}</span>“${esc(e.quote)}”${e.translation ? `<span class="quote-tr">→ ${esc(e.translation)}</span>` : ""}</span>`;
     else if (e.type === "signature") ev += `<img class="step-sig-thumb" src="${sigUrl}" alt="${esc(label)}" data-zoom />`;
     else if (e.type === "human") ev += `<span class="human">${esc(e.note ? tr(e.note) : t("confirmedByYou"))}</span>`;
@@ -1386,6 +1460,46 @@ $("gallery").addEventListener("change", async (ev) => {
   else showPhotosNotice(await readError(r), true);
 });
 
+function openLightbox(src, photoName = "") {
+  $("lightImg").src = src;
+  const boxesEl = $("lightBoxes"), metaEl = $("lightMeta");
+  boxesEl.classList.remove("hidden-boxes");
+  const photo = photoName ? (visit?.photos || []).find((p) => p.name === photoName) : null;
+  const boxes = photo?.boxes || [];
+  const specs = photo?.specs || [];
+  boxesEl.innerHTML = boxes.map((b) => {
+    const [y1, x1, y2, x2] = b.box || [0, 0, 0, 0];
+    const lvl = ["high", "medium", "low", "info"].includes(b.level) ? b.level : "info";
+    const style = `top:${(num(y1) / 10).toFixed(1)}%;left:${(num(x1) / 10).toFixed(1)}%;height:${(Math.max(15, num(y2) - num(y1)) / 10).toFixed(1)}%;width:${(Math.max(15, num(x2) - num(x1)) / 10).toFixed(1)}%;`;
+    return `<div class="lb-box ${esc(lvl)}" style="${style}"><span class="lb-box-tag">${esc(tr(b.label))}</span></div>`;
+  }).join("");
+
+  if (photo && (photo.caption || boxes.length || specs.length)) {
+    const toggleBtn = boxes.length
+      ? `<button type="button" class="lb-toggle-btn" id="btnToggleBoxes">${esc(t("hideBoxes"))}</button>`
+      : "";
+    const specChips = specs.map((sp) => `<span class="lb-spec-chip"><b>${esc(sp.label)}:</b> ${esc(sp.value)}</span>`).join("");
+    const boxPills = boxes.map((b) => {
+      const lvl = ["high", "medium", "low", "info"].includes(b.level) ? b.level : "info";
+      return `<span class="lb-box-pill ${esc(lvl)}">${esc(tr(b.label))}</span>`;
+    }).join("");
+    metaEl.innerHTML = `<div class="lb-meta-top"><span class="lb-caption">${esc(photo.caption ? tr(photo.caption) : photo.name)}</span>${toggleBtn}</div>`
+      + (specChips || boxPills ? `<div class="lb-chips">${specChips}${boxPills}</div>` : "");
+    metaEl.hidden = false;
+    const tb = $("btnToggleBoxes");
+    if (tb) {
+      tb.onclick = () => {
+        const hidden = boxesEl.classList.toggle("hidden-boxes");
+        tb.textContent = hidden ? t("showBoxes") : t("hideBoxes");
+      };
+    }
+  } else {
+    metaEl.innerHTML = "";
+    metaEl.hidden = true;
+  }
+  openModal("lightbox");
+}
+
 document.addEventListener("click", async (ev) => {
   const el = ev.target;
   if (!el.closest("#menuPop") && !el.closest("#btnMenu")) closeMenu();
@@ -1395,7 +1509,37 @@ document.addEventListener("click", async (ev) => {
   if (el.classList.contains("modal")) { closeModal(el.id); return; }
   if (el.id === "lightboxClose" || el.closest("#lightboxClose")) { closeModal("lightbox"); return; }
 
-  if (el.dataset.zoom !== undefined) { $("lightImg").src = el.src; openModal("lightbox"); return; }
+  if (el.dataset.zoom !== undefined) { openLightbox(el.src, el.dataset.photoName || ""); return; }
+  const roomChip = el.closest("[data-room-seg]");
+  if (roomChip) {
+    const seg = roomChip.dataset.roomSeg, firstId = roomChip.dataset.roomFirst;
+    if (firstId) {
+      currentItem = firstId;
+      if (visit) render(visit);
+      scrollToItem(firstId);
+    }
+    if (callLive && seg) {
+      fetch(`api/live/${encodeURIComponent(SID)}/focus`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ segment: seg }),
+      }).catch(() => {});
+    }
+    return;
+  }
+  const repJump = el.closest("[data-report-jump]");
+  if (repJump?.dataset.reportJump) {
+    const id = repJump.dataset.reportJump;
+    closeModal("reportModal");
+    if (window.innerWidth < 860 && !$("rail").classList.contains("mobile-open")) {
+      $("rail").classList.add("mobile-open");
+      document.body.classList.add("mobile-rail-open");
+      $("mobileExpandLabel").textContent = t("hide");
+    }
+    expandedItem = id;
+    currentItem = id;
+    if (visit) render(visit);
+    setTimeout(() => scrollToItem(id), 80);
+    return;
+  }
   if (el.dataset.code) {
     ev.stopPropagation();
     navigator.clipboard?.writeText(el.dataset.code)?.catch(() => {});
@@ -1720,7 +1864,7 @@ function openReport() {
   const asked = Object.keys(items);
   const done = asked.filter((id) => ["filled", "not possible"].includes(items[id].status)).length;
   const ev = (r) => (r.evidence || []).map((e) => e.type === "photo"
-    ? `<img src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(e.file)}" alt="${esc(e.file)}" title="${esc(e.file)}" data-zoom>`
+    ? `<img src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(e.file)}" alt="${esc(e.file)}" title="${esc(e.file)}" data-zoom data-photo-name="${esc(e.file)}">`
     : e.type === "signature"
       ? `<img class="r-sig-img" src="api/visits/${encodeURIComponent(visitId)}/signatures/${encodeURIComponent(e.item_id)}?v=${num(version)}" alt="Signature" data-zoom>`
         + (e.signer ? `<div class="r-quote">${esc(e.signer)}</div>` : "")
@@ -1741,6 +1885,29 @@ function openReport() {
         `<td><span class="badge ${statusClass(r.status)}">${esc(statusLabel(r.status))}</span></td><td class="r-ev">${ev(r)}</td></tr>`;
     }
   }
+  const rd = s.readiness || { status: "blocked", score: 0, key_done: 0, key_total: 0, optional_open: 0, blockers: [] };
+  const rdStatus = ["ready", "needs_review", "blocked"].includes(rd.status) ? rd.status : "blocked";
+  const rdTitle = rdStatus === "ready" ? t("readyQuote") : rdStatus === "needs_review" ? t("readyReview") : t("readyBlocked");
+  const blockersHtml = (rd.blockers || []).length
+    ? `<div class="r-blockers">${rd.blockers.map((b) =>
+        `<button type="button" class="r-blocker-chip" data-report-jump="${esc(b.item_id)}"><span>${esc(cleanLabel(findItem(b.item_id)?.label || b.label))}</span><small>${esc(statusLabel(b.status))}</small></button>`
+      ).join("")}</div>`
+    : "";
+  const readyCard = `
+    <div class="r-ready-card ${esc(rdStatus)}" id="rReadyCard">
+      <div class="r-ready-top">
+        <div class="r-ready-info">
+          <span class="r-ready-score">${num(rd.score)}%</span>
+          <div>
+            <div class="r-ready-title">${esc(rdTitle)}</div>
+            <div class="r-ready-sub">${esc(tf("readySub", { kd: num(rd.key_done), kt: num(rd.key_total), opt: num(rd.optional_open) }))}</div>
+          </div>
+        </div>
+        <button class="btn btn-outline btn-sm" id="rFollowup" type="button">${esc(t("followupBtn"))}</button>
+      </div>
+      ${blockersHtml}
+      <div id="followupBox" hidden></div>
+    </div>`;
   const flags = (s.result.flags || []).map((f) => `<div class="flag ${esc(f.level)}"><div class="flag-content">${esc(tr(f.text))}</div></div>`).join("");
   $("reportCard").innerHTML = `
     <div class="dialog-header"><div>
@@ -1748,6 +1915,7 @@ function openReport() {
       <p class="dialog-desc">${esc(new Date().toLocaleString(currentLang))} · ${esc(tf("questionsDone", { d: done, total: asked.length }))}</p>
     </div><button class="btn btn-ghost btn-icon" id="rX" type="button" aria-label="${esc(t("close"))}">✕</button></div>
     <div class="dialog-body">
+      ${readyCard}
       <div class="r-h">${esc(t("summary"))}</div>
       <div class="r-sum"><span><b>${num(c.filled)}</b>${esc(t("filled"))}</span><span><b>${num(c["not possible"])}</b>${esc(t("notPossible"))}</span>
         <span><b>${num(c.missing)}</b>${esc(t("missing"))}</span><span><b class="r-red">${num(c.conflict)}</b>${esc(t("conflicts"))}</span>
@@ -1766,6 +1934,29 @@ function openReport() {
   $("rClose").onclick = $("rX").onclick = () => closeModal("reportModal");
   $("rPrint").onclick = () => window.print();
   $("rJson").onclick = () => (location.href = `api/visits/${encodeURIComponent(visitId)}/export`);
+  $("rFollowup").onclick = async () => {
+    const btn = $("rFollowup"), box = $("followupBox");
+    btn.disabled = true;
+    try {
+      const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/followup?lang=${encodeURIComponent(currentLang)}`);
+      const d = r.ok ? await r.json() : null;
+      if (!d?.text) return;
+      box.hidden = false;
+      box.className = "r-followup-box";
+      box.innerHTML = `<textarea class="textarea" id="followupText"></textarea>` +
+        `<div class="r-followup-actions"><span class="r-note" id="followupStatus"></span>` +
+        `<button class="btn btn-default btn-xs primary" id="btnCopyFollowup" type="button">${esc(t("copyFollowup"))}</button></div>`;
+      $("followupText").value = d.text;
+      const doCopy = async () => {
+        try { await navigator.clipboard?.writeText($("followupText").value); } catch {}
+        $("followupStatus").textContent = t("followupCopied");
+      };
+      $("btnCopyFollowup").onclick = doCopy;
+      await doCopy();
+    } finally {
+      btn.disabled = false;
+    }
+  };
   $("rPush").onclick = async () => {
     $("rPush").disabled = true;
     const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/push`, { method: "POST" }).then((x) => x.json()).catch(() => null);
@@ -1972,6 +2163,53 @@ function flashShutter() {
   el.classList.remove("fire"); void el.offsetWidth; el.classList.add("fire");
 }
 
+let _probeCanvas = null, _lastWatchLuma = null, _lastWatchSentMs = 0, _lowLightNotified = false;
+function analyzeVideoFrame(v) {
+  if (!v || !v.videoWidth || !v.videoHeight) return null;
+  if (!_probeCanvas) { _probeCanvas = document.createElement("canvas"); _probeCanvas.width = 64; _probeCanvas.height = 64; }
+  const ctx = _probeCanvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(v, 0, 0, 64, 64);
+  const d = ctx.getImageData(0, 0, 64, 64).data;
+  const luma = new Float32Array(64 * 64);
+  let sumLum = 0;
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) {
+    const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    luma[j] = y;
+    sumLum += y;
+  }
+  const lum = sumLum / (64 * 64);
+  let lapSum = 0;
+  for (let r = 1; r < 63; r++) {
+    for (let c = 1; c < 63; c++) {
+      const idx = r * 64 + c;
+      const lap = 4 * luma[idx] - luma[idx - 1] - luma[idx + 1] - luma[idx - 64] - luma[idx + 64];
+      lapSum += lap * lap;
+    }
+  }
+  const sharpness = Math.sqrt(lapSum / (62 * 62));
+  let diff = 255;
+  if (_lastWatchLuma) {
+    let acc = 0;
+    for (let i = 0; i < luma.length; i++) acc += Math.abs(luma[i] - _lastWatchLuma[i]);
+    diff = acc / luma.length;
+  }
+  return { lum, sharpness, diff, luma };
+}
+
+function checkLowLightHint(stats) {
+  const btn = $("btnTorch");
+  if (!btn || btn.hidden || !stats) return;
+  if (stats.lum < 48 && !torchOn) {
+    btn.classList.add("torch-hint");
+    if (!_lowLightNotified && callLive) {
+      _lowLightNotified = true;
+      showCoach({ coach: t("lowLightHint"), quality: { usable: true } });
+    }
+  } else if (torchOn || stats.lum >= 56) {
+    btn.classList.remove("torch-hint");
+  }
+}
+
 function grabFrame(maxEdge = 1280) {
   const v = $("video"); if (!camOn || !v.videoWidth) return null;
   const s = Math.min(1, maxEdge / Math.max(v.videoWidth, v.videoHeight));
@@ -1979,31 +2217,110 @@ function grabFrame(maxEdge = 1280) {
   c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
   return c.toDataURL("image/jpeg", 0.85);
 }
+
+async function grabSharpestFrame(maxEdge = 1280, burst = 3) {
+  const v = $("video");
+  if (!camOn || !v.videoWidth) return null;
+  let bestImg = grabFrame(maxEdge);
+  const s0 = analyzeVideoFrame(v);
+  checkLowLightHint(s0);
+  let bestScore = s0 ? s0.sharpness : 0;
+  let prevLuma = s0?.luma || null;
+  for (let i = 1; i < burst; i++) {
+    await new Promise((ok) => setTimeout(ok, 85));
+    if (!camOn || !v.videoWidth) break;
+    const st = analyzeVideoFrame(v);
+    if (!st) break;
+    // Skip extra frames if feed is static (e.g. tripod / fake camera in tests)
+    if (prevLuma) {
+      let d = 0;
+      for (let k = 0; k < st.luma.length; k++) d += Math.abs(st.luma[k] - prevLuma[k]);
+      if (d / st.luma.length < 0.8) break;
+    }
+    prevLuma = st.luma;
+    if (st.sharpness > bestScore) {
+      bestScore = st.sharpness;
+      bestImg = grabFrame(maxEdge);
+    }
+  }
+  return bestImg;
+}
+
 async function sendFrame(watch) {
-  const image = grabFrame(); if (!image || !callLive) return;
+  if (!callLive || !camOn) return;
+  if (watch) {
+    const stats = analyzeVideoFrame($("video"));
+    checkLowLightHint(stats);
+    const now = Date.now();
+    const stale = now - _lastWatchSentMs > 12000;
+    if (stats && !stale && (stats.diff < 4.5 || stats.sharpness < 10)) return;
+    if (stats) _lastWatchLuma = stats.luma;
+    _lastWatchSentMs = now;
+  }
+  const image = watch ? grabFrame(1280) : await grabSharpestFrame(1280, 3);
+  if (!image || !callLive) return;
   try {
     await fetch(`api/frames/${encodeURIComponent(SID)}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image, watch }),
     });
   } catch {}
 }
-$("btnSnap").onclick = async () => {
-  if (!visitId) return;
-  const image = grabFrame(1600); if (!image) return;
-  flashShutter();
-  setReticle("scanning");
-  showCoach({ coach: t("checkingShot"), quality: { usable: true } });
-  const blob = await (await fetch(image)).blob();
-  const fd = new FormData(); fd.append("photos", blob, `snap_${Date.now()}.jpg`);
-  const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/photos`, { method: "POST", body: fd }).catch(() => null);
-  if (!r || !r.ok) {
-    showCoach({ coach: r ? await readError(r) : t("sendFailed"), quality: { usable: false } });
-    return;
+
+async function waitForPhotoFeedback(photoName, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline && visitId) {
+    await new Promise((ok) => setTimeout(ok, 650));
+    try {
+      const r = await fetch(`api/visits/${encodeURIComponent(visitId)}`);
+      if (!r.ok) continue;
+      const st = await r.json();
+      render(st);
+      const p = (st.photos || []).find((x) => x.name === photoName);
+      if (p && (p.caption || p.quality)) {
+        const bad = p.quality && p.quality.usable === false;
+        if (bad) {
+          const iss = (p.quality.issues || []).map((x) => tr(x)).join(", ") || "quality";
+          showCoach({ coach: tf("photoRetake", { issues: iss }), quality: { usable: false } });
+        } else {
+          const slotNames = (p.assigned_slots || []).map((id) => cleanLabel(findItem(id)?.label || id));
+          showCoach({
+            coach: p.caption ? tr(p.caption) : t("photoSaved"),
+            captured: slotNames,
+            quality: { usable: true },
+          });
+        }
+        return;
+      }
+    } catch {}
   }
   showCoach({ coach: t("photoSaved"), quality: { usable: true } });
-  $("coach").classList.add("good");
   setReticle("captured");
-  setTimeout(() => pollVisit(), 900);
+}
+
+$("btnSnap").onclick = async () => {
+  if (!visitId) return;
+  $("btnSnap").disabled = true;
+  try {
+    const image = await grabSharpestFrame(1600, 3); if (!image) return;
+    flashShutter();
+    setReticle("scanning");
+    showCoach({ coach: t("checkingShot"), quality: { usable: true } });
+    const blob = await (await fetch(image)).blob();
+    const fd = new FormData(); fd.append("photos", blob, `snap_${Date.now()}.jpg`);
+    const focused = currentItem ? findItem(currentItem) : null;
+    if (focused && focused.type === "image") fd.append("slot_id", focused.id);
+    const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/photos`, { method: "POST", body: fd }).catch(() => null);
+    if (!r || !r.ok) {
+      showCoach({ coach: r ? await readError(r) : t("sendFailed"), quality: { usable: false } });
+      return;
+    }
+    const data = await r.json().catch(() => ({}));
+    const addedName = (data.added || [])[0];
+    if (addedName) waitForPhotoFeedback(addedName);
+    else { showCoach({ coach: t("photoSaved"), quality: { usable: true } }); setReticle("captured"); pollVisit(); }
+  } finally {
+    $("btnSnap").disabled = !camOn;
+  }
 };
 setInterval(() => { if (callLive && camOn && $("watch").checked) sendFrame(true); }, 3500);
 $("watch").onchange = () => { if (callLive) ws?.send(JSON.stringify({ type: "config", watch: $("watch").checked })); };
@@ -2040,6 +2357,7 @@ function showConfirm(text, np) {
 }
 
 // ── voice call (gradbot: Gradium STT ↔ Gemini ↔ Gradium TTS) ────────────
+let wsManualClose = false, wsReconnectAttempts = 0, wsReconnectTimer = null, wsReconnecting = false;
 function setOrb(mode) { $("voiceOrb").className = "kyc-orb" + (mode ? " " + mode : ""); }
 function updateTimer() {
   const s = Math.max(0, Math.floor((Date.now() - callStartMs) / 1000));
@@ -2071,13 +2389,21 @@ function setMicMuted(muted) {
 }
 $("btnMute").onclick = () => { if (callLive) setMicMuted(!micMuted); };
 
-$("btnCall").onclick = () => (callLive ? endCall() : startCall());
-async function startCall() {
+$("btnCall").onclick = () => (callLive || wsReconnecting ? endCall() : startCall());
+async function startCall({ isReconnect = false } = {}) {
   $("btnCall").disabled = true;
+  if (!isReconnect) {
+    wsManualClose = false;
+    wsReconnectAttempts = 0;
+    wsReconnecting = false;
+    _lowLightNotified = false;
+    _lastWatchLuma = null;
+    clearTimeout(wsReconnectTimer); wsReconnectTimer = null;
+  }
   curA = NO_TURN; curU = NO_TURN; userTurnNew = true;
   setMicMuted(false);
   setOrb("connecting");
-  $("agentLine").textContent = t("connecting");
+  $("agentLine").textContent = isReconnect ? t("reconnecting") : t("connecting");
   $("userLine").textContent = "";
   try {
     if (!camOn) await startCamera(false);
@@ -2099,9 +2425,13 @@ async function startCall() {
     let opened = false;
     sock.onopen = () => {
       opened = true;
+      const wasRecon = wsReconnecting;
+      wsReconnecting = false;
+      wsReconnectAttempts = 0;
+      clearTimeout(wsReconnectTimer); wsReconnectTimer = null;
       sock.send(JSON.stringify({ type: "start", sid: SID, visit_id: visitId, watch: $("watch").checked, language: currentLang }));
       isRecording = true; callLive = true;
-      if (!langSwitching) { callAnswers = 0; callStartMs = Date.now(); }
+      if (!langSwitching && !wasRecon) { callAnswers = 0; callStartMs = Date.now(); }
       langSwitching = false;
       document.body.classList.add("incall");
       $("btnMute").hidden = false;
@@ -2116,13 +2446,32 @@ async function startCall() {
       $("btnCall").classList.add("live", "btn-destructive");
       $("btnCall").classList.remove("primary", "btn-default");
       navigator.wakeLock?.request("screen").then((l) => (wakeLock = l)).catch(() => {});
+      if (wasRecon) showCoach({ coach: t("reconnected"), quality: { usable: true } });
       if (visit) render(visit);
     };
     sock.onmessage = (e) => player?.handleMessage(e.data);
     sock.onclose = (ev) => {
       if (ws === sock) {
+        const abnormal = ev && ev.code !== 1000 && ev.code !== 1005;
+        if (!wsManualClose && !langSwitching && opened && abnormal && wsReconnectAttempts < 3) {
+          ws = null;
+          isRecording = false;
+          clearInterval(echoGateIv); echoGateIv = null;
+          echoGated = false;
+          player?.stop(); player = null;
+          wsReconnecting = true;
+          wsReconnectAttempts += 1;
+          setOrb("connecting");
+          $("statusText").textContent = t("reconnecting");
+          showCoach({ coach: t("reconnecting"), quality: { usable: false } });
+          const delay = 1000 * Math.pow(2, wsReconnectAttempts - 1);
+          wsReconnectTimer = setTimeout(() => {
+            if (!wsManualClose && wsReconnecting) startCall({ isReconnect: true });
+          }, delay);
+          return;
+        }
         endCall();
-        if (!opened || (ev && ev.code !== 1000 && ev.code !== 1005)) {
+        if (!opened || abnormal) {
           showCoach({ coach: opened ? t("callDropped") : t("callFailed"), quality: { usable: false } });
         }
       }
@@ -2170,6 +2519,11 @@ function startEchoGate() {
 }
 
 function endCall() {
+  wsManualClose = !langSwitching;
+  wsReconnecting = false;
+  wsReconnectAttempts = 0;
+  clearTimeout(wsReconnectTimer); wsReconnectTimer = null;
+  $("btnTorch")?.classList.remove("torch-hint");
   const sock = ws;
   ws = null;
   if (sock) {
@@ -2223,6 +2577,8 @@ function onCustom(m) {
     setLanguage(m.language, { fromServer: true });
   } else if (m.type === "watch") {
     showCoach(m);
+    pollVisit();
+  } else if (m.type === "live_extracted") {
     pollVisit();
   } else if (m.type === "error") {
     console.error(m);

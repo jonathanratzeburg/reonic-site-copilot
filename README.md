@@ -201,15 +201,16 @@ uv run python scripts/sim_call.py --lang es  # rehearse a Spanish call in text m
   used as-is.
 - **Send to Reonic** is a demo unless `REONIC_WEBHOOK_URL` is set; Reonic's API for writing checklist
   answers wasn't available, so the payload follows their suggested output format plus part ids.
-- **Visits live in memory:** a server restart loses them (the most recent 200 are kept). On your own
-  computer there is no login; from outside (tunnel, other machine) the app needs `COPILOT_PASSWORD`.
-  Uploads are size- and rate-limited either way (see [SECURITY.md](SECURITY.md)).
+- **Local SQLite storage:** visits, photos and customer signatures persist across server restarts in
+  `data/visits.db` (the most recent 200 are kept; no multi-user cloud sync yet). On your own computer
+  there is no login; from outside (tunnel, other machine) the app needs `COPILOT_PASSWORD`. Uploads are
+  size- and rate-limited either way (see [SECURITY.md](SECURITY.md)).
 - **Languages:** the voice stack (Gradium) speaks English, French, German, Spanish and Portuguese, and
   the app offers all five. Polish or Russian would need another speech provider.
-- **Rules by wording:** domain flags find questions by their text, so a checklist with very
-  different wording needs the rules adjusted.
+- **Rules by wording:** domain flags match English and German checklist wording, so a checklist in
+  another language or with very different wording needs the rule aliases adjusted.
 - **Free text** from several sources is joined, not merged.
-- **Signatures** are always left for a human.
+- **Signatures** are always captured manually by the homeowner on the signature pad.
 
 ## Project layout
 

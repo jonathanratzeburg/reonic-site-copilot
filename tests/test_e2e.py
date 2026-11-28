@@ -1203,3 +1203,213 @@ def test_sqlite_store_concurrent_startup_does_not_lock(tmp_path):
         assert set(ids) <= listed
     finally:
         check.close()
+
+
+# ── 9. Non-rewriting SQLite, live extraction, boxes/OCR, DE rules, readiness ──
+
+
+def test_sqlite_store_skips_unchanged_photo_blob_rewrites(tmp_path):
+    """Repeated fuse()/save() calls must update analysis metadata without rewriting JPEG BLOBs."""
+    from copilot import store
+
+    db_path = tmp_path / "no_rewrite.db"
+    s = store.VisitStore(db_path)
+    try:
+        # Fail loudly if any UPDATE ever touches visit_photos.bytes after initial INSERT
+        s._conn.execute(
+            """
+            CREATE TRIGGER forbid_blob_rewrite
+            BEFORE UPDATE OF bytes ON visit_photos
+            BEGIN
+                SELECT RAISE(ABORT, 'photo bytes must not be rewritten');
+            END;
+            """
+        )
+        v = engine.Visit(schema=schema.load(), title="Blob test")
+        v._persist = s.save
+        engine.add_photo(v, "cabinet.jpg", _jpeg())
+        engine.fuse(v)  # initial insert
+
+        # Mutate analysis + checklist overrides -> fuse() saves again without touching bytes
+        v.photos["cabinet.jpg"]["analysis"] = {"caption": "Updated analysis", "quality": {"usable": True, "issues": []}}
+        engine.correct(v, "roof_type", "gable")
+        engine.fuse(v)  # unchanged metadata -> skips photo UPDATE completely
+
+        reloaded = s.load(v.id)
+        assert reloaded is not None
+        assert reloaded.photos["cabinet.jpg"]["analysis"]["caption"] == "Updated analysis"
+        assert reloaded.photos["cabinet.jpg"]["bytes"] == v.photos["cabinet.jpg"]["bytes"]
+    finally:
+        s.close()
+
+
+def test_live_transcript_extraction_captures_unrecorded_answers(client):
+    """Multi-fact live STT turns that the voice agent didn't explicitly record are captured via /extract-live."""
+    vid = client.post("/api/visits/empty").json()["id"]
+    v = main.VISITS[vid]
+    v.segments.extend([
+        {"idx": 0, "speaker": "On site", "text": "We want solar panels and a heat pump.", "source": "live"},
+        {"idx": 1, "speaker": "On site", "text": "We have a 20 year old gas boiler and radiators everywhere.", "source": "live"},
+    ])
+    # Voice agent only recorded interested_products; missed current_heating & heat_distribution
+    v.live_answers.append({
+        "item_id": "interested_products",
+        "value": ["PV", "heat pump"],
+        "segment": 0,
+        "quote": "We want solar panels and a heat pump.",
+        "confidence": 0.85,
+    })
+    engine.fuse(v)
+
+    async def live_backend(model, system, parts):
+        return json.dumps({
+            "answers": [
+                {"item_id": "interested_products", "value": ["PV", "heat pump"], "segment": 0,
+                 "quote": "We want solar panels and a heat pump.", "confidence": 0.8},
+                {"item_id": "current_heating", "value": "gas boiler", "segment": 1,
+                 "quote": "20 year old gas boiler", "confidence": 0.85},
+                {"item_id": "heat_distribution", "value": "radiators", "segment": 1,
+                 "quote": "radiators everywhere", "confidence": 0.85},
+            ],
+            "risks": [{"level": "medium", "text": "20-year-old boiler near end of life", "segment": 1}],
+        })
+
+    gemini.set_backend(live_backend)
+    r1 = client.post(f"/api/visits/{vid}/extract-live")
+    assert r1.status_code == 200
+    body1 = r1.json()
+    assert body1["extracted"] == 2
+    assert body1["result"]["items"]["current_heating"]["value"] == "gas boiler"
+    assert body1["result"]["items"]["heat_distribution"]["value"] == "radiators"
+    assert any("end of life" in f["text"] for f in body1["result"]["flags"])
+
+    # Second call with no new live segments is an idempotent no-op
+    r2 = client.post(f"/api/visits/{vid}/extract-live")
+    assert r2.status_code == 200 and r2.json()["extracted"] == 0
+
+
+def test_photo_vs_photo_conflict_ocr_boxes_and_german_rules(client):
+    """Photo-vs-photo disagreement raises conflict; boxes/OCR specs sanitize cleanly; German checklists trigger rules."""
+    v = main._new_visit("Box & OCR test")
+    engine.add_photo(v, "cab_1.jpg", _jpeg())
+    engine.add_photo(v, "cab_2.jpg", _jpeg())
+    v.photos["cab_1.jpg"]["analysis"] = {
+        "caption": "Old wooden board with screw fuses",
+        "quality": {"usable": True, "issues": []},
+        "slots": [{"item_id": "photo_meter_cabinet_open", "fit": 0.92}],
+        "observations": [{
+            "item_id": "meter_cabinet_condition",
+            "value": "old (wooden board / screw-in fuses)",
+            "confidence": 0.9,
+            "detail": "Screw-in fuses",
+            "box_2d": [100, 200, 600, 800],
+        }],
+        "risks": [
+            {"level": "high", "text": "Old wooden board", "box_2d": [50, 50, 900, 900]},
+            {"level": '"><script>', "text": "Bad box ignored", "box_2d": [500, 500, 502, 502]},  # too tiny -> dropped
+        ],
+        "specs": [{"label": "Brand", "value": "Viessmann"}, {"label": "Year", "value": "2009"}],
+    }
+    v.photos["cab_2.jpg"]["analysis"] = {
+        "caption": "Modern DIN rail enclosure",
+        "quality": {"usable": True, "issues": []},
+        "slots": [{"item_id": "photo_meter_cabinet_open", "fit": 0.88}],
+        "observations": [{
+            "item_id": "meter_cabinet_condition",
+            "value": "modern (DIN rail, free meter space)",
+            "confidence": 0.82,
+            "detail": "DIN rail",
+        }],
+        "risks": [],
+    }
+    engine.fuse(v)
+
+    # Photo-vs-photo disagreement on a radio question surfaces conflict with both photos as choices
+    mc = v.result["items"]["meter_cabinet_condition"]
+    assert mc["status"] == "conflict"
+    assert len(mc["conflict_choices"]) == 2
+    assert {c["file"] for c in mc["conflict_choices"]} == {"cab_1.jpg", "cab_2.jpg"}
+
+    # Sanitized boxes & OCR specs appear in state + export
+    st = main._state(v)
+    p1 = next(p for p in st["photos"] if p["name"] == "cab_1.jpg")
+    assert len(p1["boxes"]) == 2
+    assert p1["boxes"][0]["box"] == [50, 50, 900, 900] and p1["boxes"][0]["level"] == "high"
+    assert p1["specs"] == [{"label": "Brand", "value": "Viessmann"}, {"label": "Year", "value": "2009"}]
+    exp = engine.export(v)
+    assert exp["specs"]["cab_1.jpg"] == p1["specs"]
+    assert "readiness" in exp
+
+    # German checklist wording triggers domain rules and German implied-absence hides photo slots
+    de_raw = {"blocks": [{"title": "PV & WP", "segments": [{"title": "Bestand", "items": [
+        {"id": "dach", "type": "radio", "label": "Dacheindeckung / Ziegel", "options": ["Ziegel", "Wellasbest / Faserzement"]},
+        {"id": "zs", "type": "radio", "label": "Zählerschrank Zustand", "options": ["Modern", "Alt (Holztafel)"]},
+        {"id": "ww", "type": "radio", "label": "Warmwasserbereitung", "options": ["Durchlauferhitzer", "Warmwasserspeicher"]},
+        {"id": "denkmal", "type": "radio", "label": "Steht das Gebäude unter Denkmalschutz?", "options": ["Ja", "Nein"]},
+        {"id": "st_q", "type": "radio", "label": "Gibt es eine Solarthermieanlage?", "options": ["Ja", "Nein"]},
+        {"id": "st_img", "type": "image", "label": "Foto: Solarthermieanlage"},
+    ]}]}]}
+    v_de = engine.Visit(schema=schema.normalize(de_raw))
+    v_de.overrides["dach"] = {"value": "Wellasbest / Faserzement"}
+    v_de.overrides["zs"] = {"value": "Alt (Holztafel)"}
+    v_de.overrides["ww"] = {"value": "Durchlauferhitzer"}
+    v_de.overrides["denkmal"] = {"value": "Ja"}
+    v_de.overrides["st_q"] = {"value": "Nein"}
+    res_de = engine.fuse(v_de)
+    flags_de = " | ".join(f["text"] for f in res_de["flags"])
+    assert "asbestos" in flags_de
+    assert "Old meter cabinet" in flags_de
+    assert "No hot-water tank" in flags_de
+    assert "Listed building" in flags_de
+    assert "st_img" not in res_de["items"]  # hidden because "Gibt es eine Solarthermieanlage?" = Nein
+
+
+def test_readiness_gate_and_localized_followup(client):
+    """Offer readiness distinguishes blocked vs needs_review vs ready, and /followup returns a localized message."""
+    vid = client.post("/api/visits/empty").json()["id"]
+    st0 = client.get(f"/api/visits/{vid}").json()
+    assert st0["readiness"]["status"] == "blocked"
+    assert st0["readiness"]["blocker_count"] > 0
+
+    fu_de = client.get(f"/api/visits/{vid}/followup?lang=de")
+    assert fu_de.status_code == 200
+    fbody = fu_de.json()
+    assert fbody["language"] == "de" and fbody["empty"] is False
+    assert "Guten Tag" in fbody["text"] and "Benötigte Fotos" in fbody["text"]
+
+    # Fill/mark all visible items on a minimal 2-item visit to verify ready transition
+    mini = {"blocks": [{"title": "General", "segments": [{"title": "Basics", "items": [
+        {"id": "q1", "type": "radio", "label": "Roof condition", "options": ["good", "needs repair"], "required": True},
+        {"id": "q2", "type": "freetext", "label": "Notes"},
+    ]}]}]}
+    vm = engine.Visit(schema=schema.normalize(mini))
+    engine.fuse(vm)
+    assert engine.readiness(vm)["status"] == "blocked"
+    engine.correct(vm, "q1", "good")
+    rd = engine.readiness(vm)
+    assert rd["status"] == "ready" and rd["blocker_count"] == 0 and rd["optional_open"] == 1
+
+
+def test_live_call_turn0_room_pivot_and_ui_sync(client):
+    """Prompt embeds STARTING ITEM, /api/live/{sid}/focus steers rooms, and UI edits advance active live focus."""
+    vid = client.post("/api/visits/empty").json()["id"]
+    v = main.VISITS[vid]
+    lv = main.Live(sid="room-sync-sid-1234", visit=v, focus="interested_products", lang="en")
+    main.LIVE[lv.sid] = lv
+    try:
+        prompt = main._prompt(lv)
+        assert "STARTING ITEM" in prompt and "interested_products" in prompt
+
+        # Manual UI edit on the currently focused item syncs back to live session & advances focus
+        r_edit = client.post(f"/api/visits/{vid}/items/interested_products", json={"value": ["PV", "heat pump"]})
+        assert r_edit.status_code == 200
+        assert lv.focus != "interested_products"
+        assert any("user_updated" in f for f in lv.findings)
+
+        # UI room-jump chip steers focus to the Heat pump segment
+        r_focus = client.post(f"/api/live/{lv.sid}/focus", json={"segment": "Heat pump: Basics"})
+        assert r_focus.status_code == 200
+        assert r_focus.json()["segment"] == "Heat pump: Basics"
+        assert lv.focus == r_focus.json()["item_id"]
+    finally:
+        main.LIVE.pop(lv.sid, None)
