@@ -1,0 +1,898 @@
+"""End-to-end tests covering the full HTTP API, batch pipeline, translation,
+Gemini voice relay, live call tools, camera watch/capture loop, WebSocket session
+lifecycle, eviction safety, and edge cases. Runs offline with a fake Gemini backend."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+import json
+import time
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+import main
+from copilot import engine, gemini, guard, schema
+
+
+def _jpeg(w=64, h=48, color=(120, 120, 120)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), color).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def _data_url(data: bytes) -> str:
+    return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
+
+
+PHOTO_RESPONSES = {
+    "roof.jpg": {
+        "caption": "Corrugated fibre cement roof sheets",
+        "quality": {"usable": True, "issues": []},
+        "slots": [{"item_id": "photo_roof_overview", "fit": 0.92}],
+        "observations": [
+            {"item_id": "roof_tile_type", "value": "corrugated fibre cement", "confidence": 0.9, "detail": "corrugated"}
+        ],
+        "risks": [],
+    },
+    "meter.jpg": {
+        "caption": "Old meter cabinet with screw fuses",
+        "quality": {"usable": True, "issues": []},
+        "slots": [{"item_id": "photo_meter_cabinet_open", "fit": 0.95}],
+        "observations": [
+            {"item_id": "meter_cabinet_condition", "value": "old (wooden board / screw-in fuses)", "confidence": 0.9, "detail": "wooden board"},
+            {"item_id": "meter_cabinet_replacement", "value": "yes", "confidence": 0.85, "detail": "screw fuses"},
+        ],
+        "risks": [{"level": "high", "text": "Old wooden board with screw fuses"}],
+    },
+    "blurry.jpg": {
+        "caption": "Blurry dark basement",
+        "quality": {"usable": False, "issues": ["blurry", "too dark"]},
+        "slots": [{"item_id": "photo_heating_system", "fit": 0.75}],
+        "observations": [],
+        "risks": [],
+    },
+    "access.jpg": {
+        "caption": "Wide hallway leading to cellar",
+        "quality": {"usable": True, "issues": []},
+        "slots": [{"item_id": "photo_access_path", "fit": 0.88}],
+        "observations": [],
+        "risks": [],
+    },
+}
+
+TRANSCRIPT_TEXT = """Consultant: What are you interested in?
+Homeowner: We want solar panels, a heat pump, and a battery.
+Consultant: How is hot water supplied?
+Homeowner: Just a combi boiler, no tank at all.
+Consultant: Does the meter cabinet need replacing?
+Homeowner: No, the meter cabinet is fine, no replacement needed."""
+
+TRANSCRIPT_ANSWERS = {
+    "answers": [
+        {"item_id": "interested_products", "value": ["PV", "heat pump", "battery"], "segment": 1,
+         "quote": "We want solar panels, a heat pump, and a battery."},
+        {"item_id": "hot_water_supply", "value": ["combi boiler"], "segment": 3,
+         "quote": "Just a combi boiler, no tank at all."},
+        {"item_id": "current_heating", "value": "gas boiler", "segment": 3,
+         "quote": "Just a combi boiler, no tank at all."},
+        {"item_id": "meter_cabinet_replacement", "value": "no", "segment": 5,
+         "quote": "no replacement needed"},
+        {"item_id": "roof_condition", "value": "good", "segment": 0,
+         "quote": "this quote was completely invented"},
+    ],
+    "risks": [{"level": "medium", "text": "Tight basement stairs", "segment": 5}],
+}
+
+
+async def _default_fake_backend(model, system, parts):
+    first = str(parts[0]) if parts else ""
+    if first.startswith("Translate to "):
+        lang = first.split("Translate to ", 1)[1].split(":", 1)[0]
+        arr = json.loads(first.split("\n", 1)[1])
+        return json.dumps({"translations": [f"[{lang}] {x}" for x in arr]})
+    names = [p for p in parts if isinstance(p, str) and p.startswith("Photo file name:")]
+    if names:
+        fn = names[0].split(":", 1)[1].strip()
+        if fn in PHOTO_RESPONSES:
+            return json.dumps(PHOTO_RESPONSES[fn])
+        return json.dumps({
+            "caption": f"Photo {fn}",
+            "coach": "Good shot, saved.",
+            "quality": {"usable": True, "issues": []},
+            "slots": [{"item_id": "photo_access_path", "fit": 0.9}],
+            "observations": [],
+            "risks": [],
+        })
+    return json.dumps(TRANSCRIPT_ANSWERS)
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    main.VISITS.clear()
+    main.LIVE.clear()
+    main._TRANSLATED_SCHEMAS.clear()
+    main._TRANSLATION_CACHE.clear()
+    main._THOUGHT_SIGS.clear()
+    monkeypatch.setattr(main, "REONIC_WEBHOOK_URL", "")
+    gemini.set_backend(_default_fake_backend)
+    with TestClient(main.app) as c:
+        yield c
+    gemini.set_backend(None)
+    main.LIVE.clear()
+
+
+def _wait_batch_done(client: TestClient, visit_id: str, timeout: float = 5.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        s = client.get(f"/api/visits/{visit_id}").json()
+        if s["progress"]["stage"] == "done":
+            return s
+        time.sleep(0.05)
+    raise AssertionError(f"Batch visit {visit_id} did not finish in {timeout}s")
+
+
+# ── 1. Static assets, metadata, and health ──────────────────────────────────
+
+
+def test_static_assets_and_metadata_endpoints(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert r.headers.get("cache-control") == "no-cache"
+    for dom_id in ('id="video"', 'id="btnCall"', 'id="btnSnap"', 'id="checklist"', 'id="reportModal"', 'id="langSelect"'):
+        assert dom_id in r.text
+
+    for asset in (
+        "/static/styles.css",
+        "/static/js/opus-encoder.js",
+        "/static/js/audio-processor.js",
+        "/static/js/synced-audio-player.js",
+    ):
+        assert client.get(asset).status_code == 200
+
+    health = client.get("/api/health").json()
+    assert {"gemini", "gradium", "tavily", "llm_model", "vision_model", "schema"} <= set(health)
+
+    langs = client.get("/api/languages").json()["languages"]
+    assert [x["code"] for x in langs] == ["en", "es", "de", "fr", "pt"]
+    assert all(x["voice_id"] and x["voice_name"] for x in langs)
+
+    audio = client.get("/api/audio-config").json()
+    assert "pcm" in audio
+
+
+# ── 2. Full batch visit HTTP E2E flow ───────────────────────────────────────
+
+
+def test_batch_visit_full_lifecycle(client):
+    # Upload valid photos (one with path separators), blurry photo, corrupt file, and transcript
+    files = [
+        ("photos", ("../../roof.jpg", _jpeg(), "image/jpeg")),
+        ("photos", ("meter.jpg", _jpeg(), "image/jpeg")),
+        ("photos", ("blurry.jpg", _jpeg(), "image/jpeg")),
+        ("photos", ("not_an_image.txt", b"hello world", "text/plain")),
+    ]
+    r = client.post("/api/visits", files=files, data={"transcript": TRANSCRIPT_TEXT})
+    assert r.status_code == 200
+    created = r.json()
+    vid = created["id"]
+
+    # Corrupt file logged cleanly; traversal filename sanitized to "roof.jpg"
+    assert any("not_an_image.txt" in e["text"] for e in created["events"])
+    assert "roof.jpg" in {p["name"] for p in created["photos"]}
+
+    state = _wait_batch_done(client, vid)
+    items = state["result"]["items"]
+    assert items["photo_roof_overview"]["status"] == "filled"
+    assert items["roof_tile_type"]["value"] == "corrugated fibre cement"
+    assert items["photo_heating_system"]["status"] == "needs human"
+    assert items["roof_condition"]["status"] == "missing"  # invented quote dropped
+    assert items["meter_cabinet_replacement"]["status"] == "conflict"
+    assert items["meter_cabinet_replacement"]["value"] == "yes"
+
+    # Polling with ?since=version returns unchanged
+    unchanged = client.get(f"/api/visits/{vid}?since={state['version']}").json()
+    assert unchanged["unchanged"] is True
+
+    # Photo download works for sanitized filename; missing photo / visit return 404
+    img_resp = client.get(f"/api/visits/{vid}/photos/roof.jpg")
+    assert img_resp.status_code == 200 and img_resp.headers["content-type"] == "image/jpeg"
+    assert client.get(f"/api/visits/{vid}/photos/missing.jpg").status_code == 404
+    assert client.get("/api/visits/does-not-exist").status_code == 404
+
+    # Resolve conflict via correction API -> filled, conflict flag gone
+    corr = client.post(f"/api/visits/{vid}/items/meter_cabinet_replacement", json={"value": "yes", "note": "Verified"})
+    assert corr.status_code == 200
+    c_state = corr.json()
+    assert c_state["version"] > state["version"]
+    assert c_state["result"]["items"]["meter_cabinet_replacement"]["status"] == "filled"
+    assert not any("Conflict on" in f["text"] for f in c_state["result"]["flags"])
+
+    # Edit checkbox + freetext items
+    cb = client.post(f"/api/visits/{vid}/items/roof_obstacles", json={"value": ["chimney", "skylight"]})
+    assert cb.status_code == 200 and cb.json()["result"]["items"]["roof_obstacles"]["value"] == ["chimney", "skylight"]
+    ft = client.post(f"/api/visits/{vid}/items/installer_notes", json={"value": "Easy cable route"})
+    assert ft.status_code == 200 and ft.json()["result"]["items"]["installer_notes"]["value"] == "Easy cable route"
+
+    # Reset correction back to AI restores conflict
+    reset = client.post(f"/api/visits/{vid}/items/meter_cabinet_replacement", json={"value": None})
+    assert reset.status_code == 200
+    assert reset.json()["result"]["items"]["meter_cabinet_replacement"]["status"] == "conflict"
+
+    # Validation errors on correction API
+    assert client.post(f"/api/visits/{vid}/items/roof_tile_type", json={"value": "glass"}).status_code == 400
+    assert client.post(f"/api/visits/{vid}/items/nonexistent_item", json={"value": "yes"}).status_code == 400
+    assert client.post(f"/api/visits/{vid}/items/photo_roof_overview", json={"value": "x"}).status_code == 400
+    assert client.post(f"/api/visits/{vid}/items/customer_signature", json={"value": "signed"}).status_code == 400
+
+    # Project scope toggle hides & restores heat_pump block; unknown block -> 400
+    off = client.post(f"/api/visits/{vid}/scope", json={"block_id": "heat_pump", "on": False})
+    assert off.status_code == 200 and "current_heating" not in off.json()["result"]["items"]
+    assert "heat_pump" in off.json()["blocks_off"]
+    on = client.post(f"/api/visits/{vid}/scope", json={"block_id": "heat_pump", "on": True})
+    assert on.status_code == 200 and "current_heating" in on.json()["result"]["items"]
+    assert client.post(f"/api/visits/{vid}/scope", json={"block_id": "unknown_block", "on": False}).status_code == 400
+
+    # Export JSON
+    exp = client.get(f"/api/visits/{vid}/export")
+    assert exp.status_code == 200
+    assert f'checklist-{vid}.json' in exp.headers.get("content-disposition", "")
+    exp_json = exp.json()
+    assert exp_json["checklist"] == "site_visit_pv_hp"
+    assert exp_json["items"]["roof_tile_type"]["value"] == "corrugated fibre cement"
+
+    # Push to Reonic (demo mode)
+    push = client.post(f"/api/visits/{vid}/push")
+    assert push.status_code == 200
+    pj = push.json()
+    assert pj["sent"] is False and pj["target"] is None
+    assert pj["payload"]["visitId"] == vid and pj["answers"] >= 5
+
+
+def test_batch_visit_accepts_reonic_json_transcript_file(client):
+    transcript_json = json.dumps({
+        "segments": [
+            {"timeSeconds": 1.2, "speaker": "Consultant", "text": "What do you want?"},
+            {"timeSeconds": 3.4, "speaker": "Homeowner", "text": "We want solar panels, a heat pump, and a battery."},
+            {"timeSeconds": 8.0, "speaker": "Homeowner", "text": "Just a combi boiler, no tank at all."},
+            {"timeSeconds": 12.0, "speaker": "Homeowner", "text": "no replacement needed"},
+        ]
+    }).encode()
+    r = client.post(
+        "/api/visits",
+        files=[("transcript_file", ("transcript-1.json", transcript_json, "application/json"))],
+    )
+    assert r.status_code == 200
+    state = _wait_batch_done(client, r.json()["id"])
+    assert len(state["segments"]) == 4
+    assert state["result"]["items"]["interested_products"]["status"] == "filled"
+
+
+def test_add_photos_handles_invalid_and_partial_gemini_failure(client):
+    vid = client.post("/api/visits/empty").json()["id"]
+
+    # All invalid photos -> 400
+    bad = client.post(f"/api/visits/{vid}/photos", files=[("photos", ("bad.txt", b"nope", "text/plain"))])
+    assert bad.status_code == 400
+
+    # One photo throws in Gemini, second succeeds -> fuse still runs and fills second photo's slot!
+    async def flaky_backend(model, system, parts):
+        names = [p for p in parts if isinstance(p, str) and p.startswith("Photo file name:")]
+        if names and "boom.jpg" in names[0]:
+            raise RuntimeError("transient vision error")
+        return await _default_fake_backend(model, system, parts)
+
+    gemini.set_backend(flaky_backend)
+    r = client.post(
+        f"/api/visits/{vid}/photos",
+        files=[
+            ("photos", ("boom.jpg", _jpeg(), "image/jpeg")),
+            ("photos", ("access.jpg", _jpeg(), "image/jpeg")),
+        ],
+    )
+    assert r.status_code == 200 and set(r.json()["added"]) == {"boom.jpg", "access.jpg"}
+
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        s = client.get(f"/api/visits/{vid}").json()
+        if s["result"]["items"]["photo_access_path"]["status"] == "filled":
+            assert any("boom.jpg: analysis failed" in e["text"] for e in s["events"])
+            return
+        time.sleep(0.05)
+    raise AssertionError("Partial failure in add_photos prevented fuse() from updating checklist")
+
+
+def test_push_to_reonic_webhook_modes(client, monkeypatch):
+    vid = client.post("/api/visits/empty").json()["id"]
+    client.post(f"/api/visits/{vid}/items/roof_type", json={"value": "gable"})
+    monkeypatch.setattr(main, "REONIC_WEBHOOK_URL", "https://reonic.example/hook")
+
+    # 200 OK webhook
+    class FakeOKClient:
+        def __init__(self, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): pass
+        async def post(self, url, json):
+            return httpx.Response(200, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeOKClient)
+    r = client.post(f"/api/visits/{vid}/push")
+    assert r.status_code == 200 and r.json()["sent"] is True and r.json()["status"] == 200
+
+    # 502 error webhook
+    class FakeErrClient(FakeOKClient):
+        async def post(self, url, json):
+            return httpx.Response(502, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeErrClient)
+    r = client.post(f"/api/visits/{vid}/push")
+    assert r.status_code == 200 and r.json()["sent"] is False and r.json()["status"] == 502
+
+    # Unreachable webhook does not crash with 500
+    class FakeDownClient(FakeOKClient):
+        async def post(self, url, json):
+            raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeDownClient)
+    r = client.post(f"/api/visits/{vid}/push")
+    assert r.status_code == 200 and r.json()["sent"] is False and r.json()["status"] == "connection error"
+
+
+def test_sample_visit_safe_with_missing_or_partial_data(client, tmp_path, monkeypatch):
+    # Partial Reonic folder (no images/ and no transcript-1.json) must not crash with 500
+    partial = tmp_path / "data" / "reonic-challenge" / "data_reonic_big_hack"
+    partial.mkdir(parents=True)
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    monkeypatch.setattr(main, "SAMPLE_VISIT", tmp_path / "data" / "sample_visit")
+    r = client.post("/api/visits/sample")
+    assert r.status_code == 200
+    assert r.json()["photos"] == [] and r.json()["segments"] == []
+
+
+def test_visit_eviction_keeps_active_live_call(client, monkeypatch):
+    monkeypatch.setattr(main, "MAX_VISITS", 3)
+    v1 = main._new_visit()
+    main.LIVE["active-call-sid-1234"] = main.Live(sid="active-call-sid-1234", visit=v1)
+    v2 = main._new_visit()
+    v3 = main._new_visit()
+    v4 = main._new_visit()
+    # v1 is in LIVE so v2 should be evicted instead of v1
+    assert v1.id in main.VISITS
+    assert v2.id not in main.VISITS
+    assert v3.id in main.VISITS and v4.id in main.VISITS
+
+
+# ── 3. Translations & failure resilience ────────────────────────────────────
+
+
+def test_schema_and_batch_translation_and_retry_after_failure(client):
+    # Successful Spanish schema translation + caching
+    calls = 0
+
+    async def counting_backend(model, system, parts):
+        nonlocal calls
+        calls += 1
+        return await _default_fake_backend(model, system, parts)
+
+    gemini.set_backend(counting_backend)
+    es1 = client.get("/api/schema?lang=es").json()
+    es2 = client.get("/api/schema?lang=es").json()
+    assert calls == 1  # cached on second call
+    first_item = es1["blocks"][0]["segments"][0]["items"][0]
+    assert first_item["label"].startswith("[Spanish] ")
+    assert first_item["option_labels"]["PV"] == "[Spanish] PV"
+    assert es2 == es1
+
+    # Batch translate caches per-string and passes English through without Gemini call
+    tr1 = client.post("/api/translate", json={"lang": "de", "texts": ["Hello", "Hello", "World"]}).json()
+    assert tr1["translations"] == {"Hello": "[German] Hello", "World": "[German] World"}
+    before = calls
+    tr2 = client.post("/api/translate", json={"lang": "de", "texts": ["Hello"]}).json()
+    assert calls == before and tr2["translations"]["Hello"] == "[German] Hello"
+    en = client.post("/api/translate", json={"lang": "en", "texts": ["Hello"]}).json()
+    assert calls == before and en["translations"]["Hello"] == "Hello"
+
+    # Transient failure translating French schema must NOT permanently cache English fallback
+    should_fail = True
+
+    async def flaky_tr(model, system, parts):
+        if should_fail:
+            raise RuntimeError("quota blip")
+        return await _default_fake_backend(model, system, parts)
+
+    gemini.set_backend(flaky_tr)
+    fr_fail = client.get("/api/schema?lang=fr").json()
+    assert not fr_fail["blocks"][0]["title"].startswith("[French] ")
+    assert "fr" not in main._TRANSLATED_SCHEMAS
+
+    should_fail = False
+    fr_ok = client.get("/api/schema?lang=fr").json()
+    assert fr_ok["blocks"][0]["title"].startswith("[French] ")
+    assert "fr" in main._TRANSLATED_SCHEMAS
+
+
+def test_translate_endpoint_is_rate_limited():
+    from fastapi import FastAPI
+    mini = FastAPI()
+
+    @mini.post("/api/translate")
+    async def tr():
+        return {"translations": {}}
+
+    mini.add_middleware(guard.Guard, password="", limits=[("POST", r"^/api/translate$", 2, 60)])
+    c = TestClient(mini)
+    assert [c.post("/api/translate").status_code for _ in range(3)] == [200, 200, 429]
+
+
+# ── 4. Option matching precision (regression tests) ─────────────────────────
+
+
+def test_match_option_word_boundaries_prevent_false_no_match():
+    yn = ["yes", "no", "not sure"]
+    assert schema.match_option("not sure yet", yn) == "not sure"
+    assert schema.match_option("I am not sure about that", yn) == "not sure"
+    assert schema.match_option("not visible", yn) is None
+    assert schema.match_option("No, definitely not", yn) == "no"
+
+    roofs = ["gable", "hip", "flat", "mono-pitch", "other"]
+    assert schema.match_option("no", roofs) is None
+    assert schema.match_option("mono-pitch", roofs) == "mono-pitch"
+
+    cab = ["modern (DIN rail, free meter space)", "old (wooden board / screw-in fuses)", "not sure"]
+    assert schema.match_option("old", cab) == "old (wooden board / screw-in fuses)"
+
+    dist = ["< 3 m", "3-6 m", "> 6 m", "not sure"]
+    assert schema.match_option("< 3", dist) == "< 3 m"
+
+
+# ── 5. Live call tools, frames, watch loop, TranscriptTap, WebSocket ────────
+
+
+class FakeHandle:
+    def __init__(self, name, args):
+        self.name, self.args, self.out = name, args, None
+
+    async def send_json(self, data):
+        self.out = data
+
+    async def send_error(self, msg):
+        self.out = {"error": msg}
+
+
+class FakeWS:
+    def __init__(self):
+        self.sent: list = []
+
+    async def send_json(self, data):
+        self.sent.append(data)
+
+
+def _tool(lv: main.Live, name: str, input_handle=None, **args):
+    h = FakeHandle(name, args)
+    asyncio.run(main._on_tool(lv, h, input_handle=input_handle))
+    return h.out
+
+
+def test_transcript_tap_appends_and_merges_user_turns():
+    v = main._new_visit()
+    lv = main.Live(sid="tap-test", visit=v, lang="en")
+    ws = FakeWS()
+    tap = main.TranscriptTap(ws, {"live": lv})
+
+    asyncio.run(tap.send_json({"type": "user_text", "turn_idx": 1, "text": "We have"}))
+    asyncio.run(tap.send_json({"type": "user_text", "turn_idx": 1, "text": "a gable roof"}))
+    asyncio.run(tap.send_json({"type": "agent_text", "turn_idx": 1, "text": "Got it"}))
+    asyncio.run(tap.send_json({"type": "user_text", "turn_idx": 2, "text": "And flat tiles"}))
+
+    assert len(v.segments) == 2
+    assert v.segments[0]["text"] == "We have a gable roof"
+    assert v.segments[1]["text"] == "And flat tiles"
+    assert len(ws.sent) == 4
+
+
+def test_live_record_answer_fuzzy_quote_self_correction_conflict_and_photo_guard(client):
+    v = main._new_visit()
+    ws = FakeWS()
+    lv = main.Live(sid="live-tools-test", visit=v, websocket=ws, lang="en")
+
+    # 1. Fuzzy STT quote (minor typo) MUST be accepted and store the real segment text
+    v.segments.append({"idx": 0, "speaker": "On site", "text": "It's a classic gable roof on the south side", "source": "live"})
+    out = _tool(lv, "record_answer", item_id="roof_type", value="gable", quote="Its a classic gable roof on the south sde")
+    assert out["recorded"] is True and out["value"] == "gable"
+    ev = v.result["items"]["roof_type"]["evidence"][0]
+    assert ev["quote"] == "It's a classic gable roof on the south side"
+
+    # 2. Live self-correction (equal confidence) MUST update the answer to the newer statement
+    v.segments.append({"idx": 1, "speaker": "On site", "text": "Actually sorry, looking from outside it is a hip roof", "source": "live"})
+    out = _tool(lv, "record_answer", item_id="roof_type", value="hip", quote="it is a hip roof")
+    assert out["recorded"] is True and out["value"] == "hip"
+    assert v.result["items"]["roof_type"]["value"] == "hip"
+
+    # 3. Calling record_answer on an image item returns helpful guidance to use check_camera
+    out = _tool(lv, "record_answer", item_id="photo_roof_overview", value="done", quote="it is a hip roof")
+    assert out["recorded"] is False and "check_camera" in out["ask"]
+
+    # 4. Photo vs live speech disagreement returns conflict + ask to clarify
+    engine.add_photo(v, "meter.jpg", _jpeg())
+    asyncio.run(engine.analyze_photo(v, "meter.jpg"))
+    engine.fuse(v)
+    v.segments.append({"idx": 2, "speaker": "On site", "text": "The homeowner says no replacement needed", "source": "live"})
+    out = _tool(lv, "record_answer", item_id="meter_cabinet_replacement", value="no", quote="no replacement needed")
+    assert out["recorded"] is True and out["status"] == "conflict" and "disagrees" in out["ask"]
+
+
+def test_live_camera_check_watch_frames_focus_switch_language_and_lookup(client, monkeypatch):
+    v = main._new_visit()
+    ws = FakeWS()
+    sid = "live-session-1234567890"
+    lv = main.Live(sid=sid, visit=v, websocket=ws, watching=True, lang="en")
+    main.LIVE[sid] = lv
+
+    # /api/frames validation
+    assert client.post("/api/frames/unknown-sid", json={"image": _data_url(_jpeg())}).status_code == 404
+    assert client.post(f"/api/frames/{sid}", json={"image": ""}).status_code == 400
+    assert client.post(f"/api/frames/{sid}", json={"image": "data:image/jpeg;base64,"}).status_code == 400
+    assert client.post(f"/api/frames/{sid}", json={"image": "not!!base64!!"}).status_code == 400
+    monkeypatch.setattr(gemini, "MAX_IMAGE_BYTES", 50)
+    assert client.post(f"/api/frames/{sid}", json={"image": _data_url(_jpeg())}).status_code == 413
+    monkeypatch.setattr(gemini, "MAX_IMAGE_BYTES", 20 * 1024 * 1024)
+
+    # /api/live/{sid}/watch toggle
+    assert client.post(f"/api/live/{sid}/watch?on=false").json() == {"watching": False}
+    assert lv.watching is False
+    assert client.post("/api/live/unknown-sid/watch?on=true").status_code == 404
+
+    # focus_item
+    out = _tool(lv, "focus_item", item_id="photo_access_path")
+    assert out["focused"] == "Photo: access path to technical room" and lv.focus == "photo_access_path"
+    assert _tool(lv, "focus_item", item_id="no_such_id")["error"] == "unknown item_id"
+
+    # check_camera with camera unavailable (short timeout via monkeypatch)
+    async def no_frame(_live):
+        return None
+
+    monkeypatch.setattr(main, "_fresh_frame", no_frame)
+    out = _tool(lv, "check_camera")
+    assert out["camera_available"] is False
+
+    # check_camera with usable frame fills photo_access_path and advances to next item
+    async def good_frame(_live):
+        return _jpeg()
+
+    monkeypatch.setattr(main, "_fresh_frame", good_frame)
+    out = _tool(lv, "check_camera", item_id="photo_access_path")
+    assert out["saved"] is True
+    assert v.result["items"]["photo_access_path"]["status"] == "filled"
+    assert out["next"] is not None
+    assert any(m.get("type") == "watch" and m.get("captured") for m in ws.sent)
+
+    # Background watch loop captures a missing slot and pushes findings
+    async def meter_backend(model, system, parts):
+        return json.dumps({
+            "caption": "Meter cabinet open", "coach": "Captured meter cabinet.",
+            "quality": {"usable": True, "issues": []},
+            "slots": [{"item_id": "photo_meter_cabinet_open", "fit": 0.9}],
+            "observations": [], "risks": [{"level": "high", "text": "Old fuses"}],
+        })
+
+    gemini.set_backend(meter_backend)
+    lv.watching = True
+    lv.frame = _jpeg()
+    asyncio.run(main._watch(lv))
+    assert v.result["items"]["photo_meter_cabinet_open"]["status"] == "filled"
+    assert len(lv.findings) == 1
+    # get_next_item drains live.findings
+    nxt = _tool(lv, "get_next_item")
+    assert len(nxt["new_camera_findings"]) == 1 and lv.findings == []
+
+    # switch_language updates live.lang, reconfigures gradbot input_handle, and notifies browser
+    inp = AsyncMock()
+    out = _tool(lv, "switch_language", input_handle=inp, language="de")
+    assert out["switched"] is True and lv.lang == "de"
+    inp.send_config.assert_awaited_once()
+    assert inp.send_config.call_args.args[0].language == main.gradbot.Lang.De
+    assert any(m == {"type": "language", "language": "de"} for m in ws.sent)
+
+    # lookup without Tavily key vs with Tavily key
+    monkeypatch.setattr(main, "TAVILY_API_KEY", "")
+    assert "not" in _tool(lv, "lookup", query="Viessmann Vitodens 200")["say"].lower() or "isn't" in _tool(lv, "lookup", query="Viessmann")["say"].lower()
+
+    monkeypatch.setattr(main, "TAVILY_API_KEY", "fake-tavily")
+
+    class FakeTavilyClient:
+        def __init__(self, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): pass
+        async def post(self, url, json):
+            return httpx.Response(200, request=httpx.Request("POST", url), json={
+                "answer": "Max sound power is 54 dB(A).",
+                "results": [{"title": "Datasheet", "url": "https://example.com/spec"}],
+            })
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeTavilyClient)
+    lu = _tool(lv, "lookup", query="heat pump noise")
+    assert "54 dB" in lu["answer"] and len(lu["sources"]) == 1
+
+    # Unknown tool returns error
+    assert "Unknown tool" in _tool(lv, "does_not_exist")["error"]
+
+
+def test_ws_call_lifecycle_start_config_stop(client, monkeypatch):
+    vid = client.post("/api/visits/empty").json()["id"]
+    sid = "ws-e2e-session-0123456789"
+
+    configs_seen = []
+
+    class FakeInputHandle:
+        async def send_audio(self, data): pass
+        async def send_config(self, cfg): configs_seen.append(cfg)
+        async def close(self): pass
+
+    class FakeOutputHandle:
+        def __init__(self):
+            self._done = asyncio.Event()
+        async def receive(self):
+            await self._done.wait()
+            return None
+
+    async def fake_run(**kwargs):
+        configs_seen.append(kwargs["session_config"])
+        out_h = FakeOutputHandle()
+        inp_h = FakeInputHandle()
+        orig_close = inp_h.close
+
+        async def close_both():
+            out_h._done.set()
+            await orig_close()
+
+        inp_h.close = close_both
+        return inp_h, out_h
+
+    monkeypatch.setattr(main.gradbot.websocket.gradbot, "run", fake_run)
+
+    with client.websocket_connect("/ws/call") as ws:
+        ws.send_json({"type": "start", "sid": sid, "visit_id": vid, "watch": True, "language": "en"})
+        # Wait briefly for start to register LIVE[sid]
+        deadline = time.monotonic() + 2.0
+        while sid not in main.LIVE and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert sid in main.LIVE and main.LIVE[sid].watching is True and main.LIVE[sid].lang == "en"
+
+        # Send mid-call config change (watch=False, language=fr)
+        ws.send_json({"type": "config", "watch": False, "language": "fr"})
+        deadline = time.monotonic() + 2.0
+        while main.LIVE[sid].lang != "fr" and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert main.LIVE[sid].watching is False and main.LIVE[sid].lang == "fr"
+
+        ws.send_json({"type": "stop"})
+
+    assert sid not in main.LIVE
+    assert len(configs_seen) == 2
+    assert configs_seen[0].language == main.gradbot.Lang.En
+    assert configs_seen[1].language == main.gradbot.Lang.Fr
+    assert any("Live call ended" in e["text"] for e in main.VISITS[vid].events)
+
+
+def test_fresh_frame_roundtrip_and_unusable_camera_shot(client):
+    v = main._new_visit()
+    sid = "fresh-frame-roundtrip-sid"
+    ws = FakeWS()
+    lv = main.Live(sid=sid, visit=v, websocket=ws, lang="en")
+    main.LIVE[sid] = lv
+
+    jpeg = _jpeg(96, 72)
+
+    async def run_roundtrip():
+        async def responder():
+            while not any(m.get("type") == "capture" for m in ws.sent):
+                await asyncio.sleep(0.01)
+            lv.frame = jpeg
+            lv.frame_ts = time.monotonic()
+            lv.frame_event.set()
+
+        t = asyncio.create_task(responder())
+        got = await main._fresh_frame(lv)
+        await t
+        return got
+
+    assert asyncio.run(run_roundtrip()) == jpeg
+
+    # Unusable shot from check_camera must NOT be saved into visit.photos
+    async def blurry_backend(model, system, parts):
+        return json.dumps({
+            "caption": "Too dark to read",
+            "coach": "Turn on the light and hold closer.",
+            "quality": {"usable": False, "issues": ["too dark", "blurry"]},
+            "slots": [{"item_id": "photo_meter_cabinet_open", "fit": 0.8}],
+            "observations": [],
+            "risks": [],
+        })
+
+    gemini.set_backend(blurry_backend)
+    lv.frame = jpeg
+    lv.frame_ts = time.monotonic()
+    lv.frame_event.set()
+    # Keep _fresh_frame fast by pre-populating via a quick capture responder
+    orig_push = main._push
+
+    async def auto_reply_push(live, payload):
+        await orig_push(live, payload)
+        if payload.get("type") == "capture":
+            live.frame = jpeg
+            live.frame_ts = time.monotonic()
+            live.frame_event.set()
+
+    main._push = auto_reply_push
+    try:
+        out = _tool(lv, "check_camera", item_id="photo_meter_cabinet_open")
+    finally:
+        main._push = orig_push
+    assert out["saved"] is False
+    assert out["issues"] == ["too dark", "blurry"]
+    assert "light" in out["coach"].lower()
+    assert len(v.photos) == 0
+
+
+def test_domain_flag_rules_and_gemini_json_retry():
+    # Domain rules across sample + Reonic-style questions
+    v = engine.Visit(schema=schema.load())
+    v.overrides["interested_products"] = {"value": ["PV", "heat pump", "wallbox"]}
+    v.overrides["meter_cabinet_condition"] = {"value": "old (wooden board / screw-in fuses)"}
+    v.overrides["meter_cabinet_replacement"] = {"value": "no"}
+    v.overrides["free_meter_space"] = {"value": "no"}
+    v.overrides["hot_water_supply"] = {"value": ["instantaneous water heater"]}
+    v.overrides["electric_car"] = {"value": "planned"}
+    v.overrides["main_fuse_rating"] = {"value": "35 A"}
+    v.overrides["distance_to_neighbour"] = {"value": "< 3 m"}
+    v.overrides["existing_systems"] = {"value": ["solar thermal"]}
+    v.overrides["access_issues"] = {"value": "yes"}
+    v.overrides["roof_obstacles"] = {"value": ["chimney"]}
+    flags = " | ".join(f["text"] for f in engine.fuse(v)["flags"])
+    for needle in (
+        "Old meter cabinet",
+        "replacement is marked 'no'",
+        "No free meter space",
+        "No hot-water tank",
+        "verify main fuse capacity",
+        "check noise limits",
+        "Existing system on site",
+        "Access problems reported",
+        "Roof obstacles (chimney)",
+    ):
+        assert needle in flags
+
+    # Reonic-wording rules: scaffolding, ownership, competing offer
+    raw = {"blocks": [{"title": "PV", "segments": [{"title": "Site", "items": [
+        {"id": "scaff", "type": "radio", "label": "Can scaffolding be put up?", "options": ["Yes", "No"]},
+        {"id": "own", "type": "radio", "label": "Ownership status", "options": ["Owner", "Not the owner"]},
+        {"id": "comp", "type": "radio", "label": "Competing offer received?", "options": ["Yes", "No"]},
+    ]}]}]}
+    v2 = engine.Visit(schema=schema.normalize(raw))
+    v2.overrides["scaff"] = {"value": "No"}
+    v2.overrides["own"] = {"value": "Not the owner"}
+    v2.overrides["comp"] = {"value": "Yes"}
+    flags2 = " | ".join(f["text"] for f in engine.fuse(v2)["flags"])
+    assert "Scaffolding can't be put up" in flags2
+    assert "owner's consent" in flags2
+    assert "Competing offer received" in flags2
+
+    # gemini.parse_json strips markdown code fences and ask_json retries once on transient error
+    assert gemini.parse_json('```json\n{"ok": true}\n```') == {"ok": True}
+    attempts = 0
+
+    async def retry_backend(model, system, parts):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("temporary glitch")
+        return '```json\n{"recovered": 1}\n```'
+
+    gemini.set_backend(retry_backend)
+    try:
+        assert asyncio.run(gemini.ask_json("sys", ["hi"], retries=1)) == {"recovered": 1}
+        assert attempts == 2
+    finally:
+        gemini.set_backend(None)
+
+
+# ── 6. Gemini OpenAI-compatible voice relay ─────────────────────────────────
+
+
+def test_gemini_openai_proxy_streaming_and_thought_signature(client, monkeypatch):
+    seen_upstream_payloads = []
+    seen_upstream_auth = []
+
+    class FakeStreamResp:
+        status_code = 200
+        headers = {"content-type": "text/event-stream"}
+
+        async def aiter_lines(self):
+            # Gemini omits `index` on delta.tool_calls and returns a thought_signature
+            chunk1 = {
+                "id": "c1",
+                "choices": [{"delta": {"tool_calls": [{
+                    "id": "call_abc",
+                    "type": "function",
+                    "function": {"name": "get_next_item", "arguments": "{}"},
+                    "extra_content": {"google": {"thought_signature": "sig-real-123"}},
+                }]}}],
+            }
+            # Edge case: extra_content.google is None -> must not crash
+            chunk2 = {
+                "id": "c2",
+                "choices": [{"delta": {"tool_calls": [{"id": "call_null", "extra_content": {"google": None}}]}}],
+            }
+            yield "data: " + json.dumps(chunk1)
+            yield ""
+            yield "data: " + json.dumps(chunk2)
+            yield ""
+            yield "data: [DONE]"
+            yield ""
+
+        async def aclose(self): pass
+
+    class FakeRelayClient:
+        def __init__(self, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): pass
+
+        def build_request(self, method, url, headers=None, json=None):
+            seen_upstream_auth.append((headers or {}).get("Authorization"))
+            seen_upstream_payloads.append(json)
+            return httpx.Request(method, url)
+
+        async def send(self, req, stream=False):
+            return FakeStreamResp()
+
+        async def post(self, url, headers=None, json=None):
+            seen_upstream_auth.append((headers or {}).get("Authorization"))
+            seen_upstream_payloads.append(json)
+            return httpx.Response(200, request=httpx.Request("POST", url), json={
+                "id": "c3",
+                "choices": [{"message": {"role": "assistant", "content": "Hello!"}}],
+            })
+
+        async def aclose(self): pass
+
+    monkeypatch.setattr(main.httpx, "AsyncClient", FakeRelayClient)
+    monkeypatch.setattr(main, "_RELAY_UPSTREAM_KEY", "upstream-secret-key")
+    auth_hdr = {"Authorization": f"Bearer {main._RELAY_TOKEN}"}
+
+    # 1. Streaming call: adds missing `index` and captures `thought_signature`
+    r1 = client.post(
+        "/api/gemini-openai/chat/completions",
+        headers=auth_hdr,
+        json={"model": "gemini-3.8-flash", "stream": True, "messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert r1.status_code == 200
+    data_lines = [line[6:] for line in r1.text.splitlines() if line.startswith("data: ") and line != "data: [DONE]"]
+    c1 = json.loads(data_lines[0])
+    assert c1["choices"][0]["delta"]["tool_calls"][0]["index"] == 0
+    assert main._THOUGHT_SIGS["call_abc"] == "sig-real-123"
+    assert seen_upstream_auth[0] == "Bearer upstream-secret-key"
+
+    # 2. Follow-up non-streaming call injects remembered thought_signature for call_abc and fallback for unknown call
+    r2 = client.post(
+        "/api/gemini-openai/chat/completions",
+        headers=auth_hdr,
+        json={
+            "model": "gemini-3.8-flash",
+            "stream": False,
+            "messages": [
+                {"role": "assistant", "tool_calls": [
+                    {"id": "call_abc", "type": "function", "function": {"name": "get_next_item", "arguments": "{}"}},
+                    {"id": "call_unseen", "type": "function", "function": {"name": "finish_check", "arguments": "{}"}},
+                ]},
+            ],
+        },
+    )
+    assert r2.status_code == 200
+    tcs = seen_upstream_payloads[-1]["messages"][0]["tool_calls"]
+    assert tcs[0]["extra_content"]["google"]["thought_signature"] == "sig-real-123"
+    assert tcs[1]["extra_content"]["google"]["thought_signature"] == main._THOUGHT_SIG_FALLBACK

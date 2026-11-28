@@ -323,7 +323,8 @@ def _fuse_answer(item: FlatItem, cands: list) -> dict:
     if not cands:
         return {"value": None, "status": "missing", "evidence": [], "confidence": 0.0}
     strong = [c for c in cands if not _is_weak(c["value"])] or cands
-    best = lambda cs: max(cs, key=lambda c: c["confidence"])  # noqa: E731
+    # On equal confidence, prefer the later candidate (e.g. a live self-correction).
+    best = lambda cs: max(enumerate(cs), key=lambda x: (x[1]["confidence"], x[0]))[1]  # noqa: E731
 
     if item.type == "freetext":
         texts, ev, conf = [], [], 0.0
@@ -646,6 +647,8 @@ async def run_batch(visit: Visit) -> dict:
 def add_photo(visit: Visit, name: str, data: bytes, source: str = "upload") -> str:
     if len(visit.photos) >= MAX_PHOTOS_PER_VISIT:
         raise ValueError(f"this visit already has {MAX_PHOTOS_PER_VISIT} photos")
+    clean = os.path.basename((name or "photo.jpg").replace("\\", "/")).strip()
+    name = clean if clean and clean not in (".", "..") else "photo.jpg"
     base, n = name, 2
     while name in visit.photos:
         stem, _, ext = base.rpartition(".")

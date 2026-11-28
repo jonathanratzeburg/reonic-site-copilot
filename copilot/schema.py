@@ -294,15 +294,31 @@ def visible(item: FlatItem, values: dict) -> bool:
     return all(condition_met(c, values) for c in item.conditions)
 
 
+def _word_in(needle: str, haystack: str) -> bool:
+    if not needle:
+        return False
+    pre = r"(?<!\w)" if needle[0].isalnum() else ""
+    post = r"(?!\w)" if needle[-1].isalnum() else ""
+    return bool(re.search(pre + re.escape(needle) + post, haystack))
+
+
 def match_option(value, options: list[str]) -> str | None:
     """Snap a model answer onto one of the allowed options (case/spacing tolerant)."""
     if value is None:
         return None
     v = str(value).strip().lower()
+    if not v:
+        return None
     norm = {o.lower(): o for o in options}
     if v in norm:
         return norm[v]
-    for low, orig in norm.items():
-        if v and (v in low or low in v):
+    # Prefer longest option match on word boundaries so "no" never matches "not sure" or "mono-pitch".
+    by_len = sorted(norm.items(), key=lambda kv: -len(kv[0]))
+    for low, orig in by_len:
+        if _word_in(low, v):
             return orig
+    if len(v) >= 2:
+        for low, orig in by_len:
+            if _word_in(v, low):
+                return orig
     return None

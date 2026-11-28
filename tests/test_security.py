@@ -147,8 +147,10 @@ def test_no_password_by_default_keeps_local_demo_open():
     assert _client(password="").get("/api/health").status_code == 200
 
 
-def test_remote_access_is_refused_without_a_password():
+def test_remote_access_is_refused_without_a_password(monkeypatch):
     """IDOR fix: a request through a tunnel/proxy (or from another machine) needs COPILOT_PASSWORD."""
+    monkeypatch.delenv("COPILOT_ALLOW_REMOTE", raising=False)
+    monkeypatch.delenv("COPILOT_PASSWORD", raising=False)
     c = _client(password="")
     for hdr in ({"X-Forwarded-For": "203.0.113.7"}, {"CF-Connecting-IP": "203.0.113.7"}):
         r = c.get("/api/health", headers=hdr)
