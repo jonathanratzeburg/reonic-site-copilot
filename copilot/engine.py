@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import io
 import logging
 import os
 import re
@@ -30,6 +31,8 @@ import secrets
 import time
 import unicodedata
 from dataclasses import dataclass, field
+
+from PIL import Image
 
 from . import gemini
 from .schema import ANSWERABLE, FlatItem, flatten, match_option, visible
@@ -42,6 +45,7 @@ WEAK_VALUES = {"not sure", "not visible", "unknown", "other"}
 FLAG_LEVELS = ("high", "medium", "low")  # anything else (e.g. from a model) becomes "medium"
 QUOTE_FUZZY_MIN = 0.85  # share of a quote that must appear verbatim in one segment (STT noise tolerance)
 MAX_PHOTOS_PER_VISIT = int(os.getenv("MAX_PHOTOS_PER_VISIT", "150"))
+MAX_SIGNATURE_BYTES = int(os.getenv("MAX_SIGNATURE_BYTES", str(2 * 1024 * 1024)))
 
 # ── prompts ───────────────────────────────────────────────────────────────
 
@@ -92,20 +96,25 @@ or say exactly how to fix the shot (closer, more light, open the cover, avoid re
 class Visit:
     schema: dict
     id: str = field(default_factory=lambda: secrets.token_urlsafe(16))  # 128-bit, unguessable
+    title: str = ""                                   # optional customer / address label
     created: float = field(default_factory=time.time)
+    updated: float = field(default_factory=time.time)
     photos: dict = field(default_factory=dict)        # name -> {"bytes", "source", "analysis"}
     segments: list = field(default_factory=list)      # [{"idx","speaker","text","source"}]
     transcript_answers: list = field(default_factory=list)
     live_answers: list = field(default_factory=list)  # from the voice agent (record_answer)
     transcript_risks: list = field(default_factory=list)
     overrides: dict = field(default_factory=dict)     # item_id -> {"value","ts","note"}
-    skips: dict = field(default_factory=dict)         # item_id -> {"reason","quote","translation","segment"}
+    skips: dict = field(default_factory=dict)         # item_id -> {"reason","quote","translation","segment"} | {"reason","source":"human"}
+    signatures: dict = field(default_factory=dict)    # item_id -> {"bytes","signer","ts"}
+    photo_slots: dict = field(default_factory=dict)   # photo_name -> pinned image slot item_id
     blocks_off: set = field(default_factory=set)      # checklist blocks this project doesn't need (by block id)
     language: str = "en"                              # language of the live call
     result: dict = field(default_factory=lambda: {"items": {}, "flags": []})
     progress: dict = field(default_factory=lambda: {"stage": "idle", "done": 0, "total": 0})
     events: list = field(default_factory=list)        # activity feed for the UI
     version: int = 0
+    _persist: object = field(default=None, repr=False, compare=False)
 
     @property
     def items(self) -> list[FlatItem]:
@@ -212,14 +221,14 @@ def _items_for_prompt(items: list[FlatItem], blocks_off: set = frozenset()) -> t
 # ── model steps ───────────────────────────────────────────────────────────
 
 async def analyze_photo(visit: Visit, name: str, focus: FlatItem | None = None,
-                        fast: bool = False, language: str = "English") -> dict:
+                        fast: bool = False, language: str = "English", live_frame: bool = False) -> dict:
     import json as _json
     photo = visit.photos[name]
     answerable, slots = _items_for_prompt(visit.items, visit.blocks_off)
     system = PHOTO_SYSTEM
-    if focus is not None:
+    if focus is not None and focus.type == "image":
         system = FRAME_SYSTEM.replace("{focus}", f'"{focus.label}" (item {focus.id})')
-    elif fast:
+    elif fast or live_frame:
         system = FRAME_SYSTEM.replace("{focus}", "any open checklist photo slot")
     if language and language != "English":
         system += (
@@ -263,12 +272,19 @@ def _photo_candidates(visit: Visit, by_id: dict) -> tuple[dict, dict]:
         q = a.get("quality") or {}
         usable = bool(q.get("usable", True))
         issues = q.get("issues") or []
-        for s in a.get("slots") or []:
-            item = by_id.get(str(s.get("item_id")))
-            fit = float(s.get("fit") or 0)
-            if item and item.type == "image" and fit >= SLOT_MIN_FIT:
-                slots.setdefault(item.id, []).append({"file": name, "fit": fit, "usable": usable,
-                                                      "issues": issues})
+        pinned = visit.photo_slots.get(name)
+        if pinned:
+            item = by_id.get(pinned)
+            if item and item.type == "image":
+                slots.setdefault(item.id, []).append({"file": name, "fit": 1.0, "usable": usable,
+                                                      "issues": issues, "pinned": True})
+        else:
+            for s in a.get("slots") or []:
+                item = by_id.get(str(s.get("item_id")))
+                fit = float(s.get("fit") or 0)
+                if item and item.type == "image" and fit >= SLOT_MIN_FIT:
+                    slots.setdefault(item.id, []).append({"file": name, "fit": fit, "usable": usable,
+                                                          "issues": issues})
         for o in a.get("observations") or []:
             item = by_id.get(str(o.get("item_id")))
             if not item or item.type not in ANSWERABLE:
@@ -354,7 +370,10 @@ def _fuse_answer(item: FlatItem, cands: list) -> dict:
         note = (f'Photo {p["evidence"]["file"]} suggests "{_fmt(p["value"])}", '
                 f'but the conversation (segment {seg}) says "{_fmt(t["value"])}".')
         return {"value": winner["value"], "status": "conflict", "evidence": evidence,
-                "confidence": 0.4, "note": note}
+                "confidence": 0.4, "note": note, "conflict_choices": [
+                    {"source": "photo", "value": p["value"], "file": p["evidence"]["file"]},
+                    {"source": "conversation", "value": t["value"], "segment": seg},
+                ]}
 
     c = best(strong)
     agree = [x for x in strong if _same(x["value"], c["value"])]
@@ -411,17 +430,31 @@ def fuse(visit: Visit) -> dict:
         if it.type in ("title", "description"):
             continue
         if it.type == "signature":
-            raw[it.id] = {"value": None, "status": "needs human", "evidence": [], "confidence": 0.0,
-                          "note": "Left for the customer to sign."}
+            sig = visit.signatures.get(it.id)
+            if sig:
+                signer = sig.get("signer", "")
+                raw[it.id] = {
+                    "value": f"Signed by {signer}" if signer else "Signed",
+                    "status": "filled",
+                    "evidence": [{"type": "signature", "item_id": it.id, "signer": signer, "ts": sig["ts"]}],
+                    "confidence": 1.0,
+                    "signed": True,
+                }
+            else:
+                raw[it.id] = {"value": None, "status": "needs human", "evidence": [], "confidence": 0.0,
+                              "note": "Left for the customer to sign."}
         elif it.type == "image":
             raw[it.id] = _fuse_slot(it, slot_cands.get(it.id, []))
         else:
             raw[it.id] = _fuse_answer(it, photo_ans.get(it.id, []) + talk_ans.get(it.id, []))
         skip = visit.skips.get(it.id)
-        if skip and raw[it.id]["status"] in ("missing", "needs human"):
-            ev = {"type": "transcript", "segment": skip["segment"], "quote": skip["quote"]}
-            if skip.get("translation"):
-                ev["translation"] = skip["translation"]
+        if skip and (skip.get("source") == "human" or raw[it.id]["status"] in ("missing", "needs human")):
+            if skip.get("source") == "human":
+                ev = {"type": "human", "note": f"Not possible: {skip['reason']}"}
+            else:
+                ev = {"type": "transcript", "segment": skip["segment"], "quote": skip["quote"]}
+                if skip.get("translation"):
+                    ev["translation"] = skip["translation"]
             raw[it.id] = {"value": raw[it.id]["value"], "status": "not possible",
                           "evidence": [ev] + [e for e in raw[it.id]["evidence"] if e.get("type") == "photo"],
                           "confidence": 0.0, "note": f"Not possible on site: {skip['reason']}"}
@@ -446,7 +479,13 @@ def fuse(visit: Visit) -> dict:
 
     flags = compute_flags(visit, items, out_items)
     visit.version += 1
+    visit.updated = time.time()
     visit.result = {"items": out_items, "flags": flags, "hidden": hidden, "version": visit.version}
+    if callable(visit._persist):
+        try:
+            visit._persist(visit)
+        except Exception as exc:
+            log.warning("visit %s persist failed: %s", visit.id, exc)
     return visit.result
 
 
@@ -518,9 +557,11 @@ def compute_flags(visit: Visit, items: list[FlatItem], out: dict) -> list[dict]:
         fid, fuse_v = find("main fuse")
         if ev and (fuse_v is None or _has(fuse_v, "35", "not visible")):
             add("medium", "Heat pump + wallbox/EV: verify main fuse capacity (often behind a closed cover).", fid)
-        iid, dist = find("neighbour")
-        if _has(dist, "< 3", "< 5"):
-            add("medium", f"Heat pump outdoor unit {_fmt(dist)} from the neighbours: check noise limits.", iid)
+        for iid, r in out.items():
+            lbl = by_label.get(iid, "")
+            if ("neighbour" in lbl or "neighbor" in lbl) and _has(r["value"], "< 3", "< 5"):
+                add("medium", f"Heat pump outdoor unit {_fmt(r['value'])} from the neighbours: check noise limits.", iid)
+                break
     iid, existing = find("existing systems")
     if _has(existing, "existing pv", "solar thermal", "wallbox", "battery"):
         add("medium", f"Existing system on site ({_fmt(existing)}): plan must integrate or remove it.", iid)
@@ -658,12 +699,39 @@ def add_photo(visit: Visit, name: str, data: bytes, source: str = "upload") -> s
     return name
 
 
+def set_photo_slot(visit: Visit, name: str, item_id: str | None) -> dict:
+    """Pin a photo to a specific image slot, or pass None to restore automatic AI placement."""
+    if name not in visit.photos:
+        raise KeyError(name)
+    if item_id in (None, ""):
+        visit.photo_slots.pop(name, None)
+        visit.log(f'Reset photo "{name}" to automatic slot')
+    else:
+        item = next((i for i in visit.items if i.id == item_id), None)
+        if item is None or item.type != "image":
+            raise ValueError(f"{item_id} is not a photo slot")
+        visit.photo_slots[name] = item.id
+        visit.log(f'Assigned photo "{name}" → "{item.label}"')
+    return fuse(visit)
+
+
+def delete_photo(visit: Visit, name: str) -> dict:
+    """Remove a photo from a visit and re-fuse the checklist."""
+    if name not in visit.photos:
+        raise KeyError(name)
+    visit.photos.pop(name, None)
+    visit.photo_slots.pop(name, None)
+    visit.log(f'Deleted photo "{name}"')
+    return fuse(visit)
+
+
 def correct(visit: Visit, item_id: str, value, note: str = "Corrected by user") -> dict:
     item = next((i for i in visit.items if i.id == item_id), None)
     if item is None:
         raise KeyError(item_id)
     if value in (None, "", []):
         visit.overrides.pop(item_id, None)
+        visit.skips.pop(item_id, None)
         visit.log(f'Cleared correction on "{item.label}"')
     else:
         if item.type not in ANSWERABLE:  # photo / signature items need real evidence, not a typed value
@@ -671,8 +739,72 @@ def correct(visit: Visit, item_id: str, value, note: str = "Corrected by user") 
         v = coerce_value(item, value)
         if v is None:
             raise ValueError(f"{value!r} is not a valid answer for {item_id}")
+        visit.skips.pop(item_id, None)
         visit.overrides[item_id] = {"value": v, "ts": time.time(), "note": note}
         visit.log(f'Corrected "{item.label}" → {_fmt(v)}')
+    return fuse(visit)
+
+
+def mark_not_possible_manual(visit: Visit, item_id: str, reason: str) -> dict:
+    """Manual UI action: the installer marks an item not possible on site with a reason."""
+    item = next((i for i in visit.items if i.id == item_id), None)
+    if item is None:
+        raise KeyError(item_id)
+    if item.type == "signature":
+        raise ValueError("signatures cannot be marked not possible")
+    clean = (reason or "").strip()[:300]
+    if not clean:
+        raise ValueError("a reason is required")
+    visit.overrides.pop(item_id, None)
+    visit.skips[item_id] = {"reason": clean, "source": "human"}
+    visit.log(f'Not possible: "{item.label}" ({clean})')
+    return fuse(visit)
+
+
+def _prepare_signature(data: bytes) -> bytes:
+    """Validate and re-encode a customer signature PNG (rejects blank, corrupt, or oversized inputs)."""
+    if not data or len(data) > MAX_SIGNATURE_BYTES:
+        raise ValueError(f"signature larger than {MAX_SIGNATURE_BYTES // (1024 * 1024)} MB")
+    try:
+        img = Image.open(io.BytesIO(data))
+    except Image.DecompressionBombError as exc:
+        raise ValueError("signature has too many pixels") from exc
+    w, h = img.size
+    if w < 10 or h < 10 or w * h > gemini.MAX_IMAGE_PIXELS:
+        raise ValueError("invalid signature dimensions")
+    rgba = img.convert("RGBA")
+    bg = Image.new("RGB", rgba.size, (255, 255, 255))
+    bg.paste(rgba, mask=rgba.split()[3])
+    lo, hi = bg.convert("L").getextrema()
+    if lo == hi:
+        raise ValueError("signature is blank")
+    bg.thumbnail((1000, 400))
+    buf = io.BytesIO()
+    bg.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
+def save_signature(visit: Visit, item_id: str, data: bytes, signer: str = "") -> dict:
+    item = next((i for i in visit.items if i.id == item_id), None)
+    if item is None:
+        raise KeyError(item_id)
+    if item.type != "signature":
+        raise ValueError(f"{item_id} is not a signature item")
+    png = _prepare_signature(data)
+    clean_signer = (signer or "").strip()[:120]
+    visit.signatures[item_id] = {"bytes": png, "signer": clean_signer, "ts": time.time()}
+    visit.log(f'Signed "{item.label}"' + (f" ({clean_signer})" if clean_signer else ""))
+    return fuse(visit)
+
+
+def clear_signature(visit: Visit, item_id: str) -> dict:
+    item = next((i for i in visit.items if i.id == item_id), None)
+    if item is None:
+        raise KeyError(item_id)
+    if item.type != "signature":
+        raise ValueError(f"{item_id} is not a signature item")
+    visit.signatures.pop(item_id, None)
+    visit.log(f'Cleared signature on "{item.label}"')
     return fuse(visit)
 
 
@@ -782,7 +914,7 @@ def export(visit: Visit) -> dict:
     for iid, r in visit.result["items"].items():
         it = by_id[iid]
         d = {"value": r["value"], "status": r["status"], "evidence": [
-            {k: v for k, v in e.items() if k in ("type", "file", "segment", "quote", "translation", "note")}
+            {k: v for k, v in e.items() if k in ("type", "file", "segment", "quote", "translation", "note", "signer", "ts")}
             for e in r["evidence"]], "confidence": r["confidence"]}
         if r.get("note"):
             d["note"] = r["note"]

@@ -115,6 +115,7 @@ async def _default_fake_backend(model, system, parts):
 @pytest.fixture()
 def client(monkeypatch):
     main.VISITS.clear()
+    main.STORE.clear()
     main.LIVE.clear()
     main._TRANSLATED_SCHEMAS.clear()
     main._TRANSLATION_CACHE.clear()
@@ -125,6 +126,7 @@ def client(monkeypatch):
         yield c
     gemini.set_backend(None)
     main.LIVE.clear()
+    main.STORE.clear()
 
 
 def _wait_batch_done(client: TestClient, visit_id: str, timeout: float = 5.0) -> dict:
@@ -181,6 +183,7 @@ def test_batch_visit_full_lifecycle(client):
     assert r.status_code == 200
     created = r.json()
     vid = created["id"]
+    assert created["progress"]["stage"] == "photos" and created["progress"]["total"] == 4
 
     # Corrupt file logged cleanly; traversal filename sanitized to "roof.jpg"
     assert any("not_an_image.txt" in e["text"] for e in created["events"])
@@ -495,6 +498,42 @@ def test_transcript_tap_appends_and_merges_user_turns():
     assert len(ws.sent) == 4
 
 
+def test_transcript_tap_splits_turns_when_gradbot_omits_turn_idx():
+    """Real gradbot sends user_text with turn_idx=None; turn boundaries arrive as
+    end_of_turn / push_to_llm / agent_text and must start a fresh segment."""
+    v = main._new_visit()
+    lv = main.Live(sid="tap-none-test", visit=v, lang="en")
+    ws = FakeWS()
+    tap = main.TranscriptTap(ws, {"live": lv})
+
+    for msg in (
+        {"type": "user_text", "turn_idx": None, "text": "Ten to"},
+        {"type": "user_text", "turn_idx": None, "text": "fifteen kWp"},
+        {"type": "event", "event": "end_of_turn"},
+        {"type": "event", "event": "push_to_llm"},
+        {"type": "user_text", "turn_idx": None, "text": "Yes"},
+        {"type": "user_text", "turn_idx": None, "text": "smart energy"},
+        {"type": "agent_text", "turn_idx": 1, "text": "Noted."},
+        {"type": "user_text", "turn_idx": None, "text": "As soon as possible"},
+    ):
+        asyncio.run(tap.send_json(msg))
+
+    assert [s["text"] for s in v.segments] == [
+        "Ten to fifteen kWp",
+        "Yes smart energy",
+        "As soon as possible",
+    ]
+    assert [s["idx"] for s in v.segments] == [0, 1, 2]
+
+
+def test_english_prompt_has_no_contradictory_switch_rule():
+    v = main._new_visit()
+    lv_en = main.Live(sid="en-prompt", visit=v, lang="en")
+    lv_es = main.Live(sid="es-prompt", visit=v, lang="es")
+    assert "Never switch back to\n  English" not in main._prompt(lv_en)
+    assert "Never switch back to" in main._prompt(lv_es)
+
+
 def test_live_record_answer_fuzzy_quote_self_correction_conflict_and_photo_guard(client):
     v = main._new_visit()
     ws = FakeWS()
@@ -669,6 +708,7 @@ def test_ws_call_lifecycle_start_config_stop(client, monkeypatch):
         while main.LIVE[sid].lang != "fr" and time.monotonic() < deadline:
             time.sleep(0.02)
         assert main.LIVE[sid].watching is False and main.LIVE[sid].lang == "fr"
+        assert main.VISITS[vid].language == "fr"
 
         ws.send_json({"type": "stop"})
 
@@ -749,6 +789,7 @@ def test_domain_flag_rules_and_gemini_json_retry():
     v.overrides["hot_water_supply"] = {"value": ["instantaneous water heater"]}
     v.overrides["electric_car"] = {"value": "planned"}
     v.overrides["main_fuse_rating"] = {"value": "35 A"}
+    v.overrides["shading"] = {"value": "none"}  # contains "neighbouring buildings" — must NOT shadow distance_to_neighbour
     v.overrides["distance_to_neighbour"] = {"value": "< 3 m"}
     v.overrides["existing_systems"] = {"value": ["solar thermal"]}
     v.overrides["access_issues"] = {"value": "yes"}
@@ -767,20 +808,25 @@ def test_domain_flag_rules_and_gemini_json_retry():
     ):
         assert needle in flags
 
-    # Reonic-wording rules: scaffolding, ownership, competing offer
+    # Reonic-wording rules: scaffolding, ownership, competing offer, neighbour distance alongside shading
     raw = {"blocks": [{"title": "PV", "segments": [{"title": "Site", "items": [
+        {"id": "shade", "type": "radio", "label": "Shading from trees or neighbouring buildings?", "options": ["None", "Partial"]},
         {"id": "scaff", "type": "radio", "label": "Can scaffolding be put up?", "options": ["Yes", "No"]},
         {"id": "own", "type": "radio", "label": "Ownership status", "options": ["Owner", "Not the owner"]},
         {"id": "comp", "type": "radio", "label": "Competing offer received?", "options": ["Yes", "No"]},
+        {"id": "hp_dist", "type": "radio", "label": "How far is the heat pump's location from neighbouring buildings?", "options": ["< 5 m", "5-10 m"]},
     ]}]}]}
     v2 = engine.Visit(schema=schema.normalize(raw))
+    v2.overrides["shade"] = {"value": "None"}
     v2.overrides["scaff"] = {"value": "No"}
     v2.overrides["own"] = {"value": "Not the owner"}
     v2.overrides["comp"] = {"value": "Yes"}
+    v2.overrides["hp_dist"] = {"value": "< 5 m"}
     flags2 = " | ".join(f["text"] for f in engine.fuse(v2)["flags"])
     assert "Scaffolding can't be put up" in flags2
     assert "owner's consent" in flags2
     assert "Competing offer received" in flags2
+    assert "check noise limits" in flags2
 
     # gemini.parse_json strips markdown code fences and ask_json retries once on transient error
     assert gemini.parse_json('```json\n{"ok": true}\n```') == {"ok": True}
@@ -896,3 +942,264 @@ def test_gemini_openai_proxy_streaming_and_thought_signature(client, monkeypatch
     tcs = seen_upstream_payloads[-1]["messages"][0]["tool_calls"]
     assert tcs[0]["extra_content"]["google"]["thought_signature"] == "sig-real-123"
     assert tcs[1]["extra_content"]["google"]["thought_signature"] == main._THOUGHT_SIG_FALLBACK
+
+
+# ── 7. Conflict choices, manual not-possible, and customer signature ────────
+
+
+def _sig_png(blank: bool = False) -> bytes:
+    from PIL import ImageDraw
+    img = Image.new("RGBA", (240, 90), (0, 0, 0, 0))
+    if not blank:
+        ImageDraw.Draw(img).line([(20, 60), (110, 25), (210, 55)], fill=(23, 23, 23, 255), width=4)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_conflict_choices_manual_not_possible_and_signature_lifecycle(client, monkeypatch):
+    # 1. Conflict carries structured conflict_choices for 1-click UI resolution
+    files = [("photos", ("meter.jpg", _jpeg(), "image/jpeg"))]
+    r = client.post("/api/visits", files=files, data={"transcript": TRANSCRIPT_TEXT})
+    vid = r.json()["id"]
+    state = _wait_batch_done(client, vid)
+    mr = state["result"]["items"]["meter_cabinet_replacement"]
+    assert mr["status"] == "conflict"
+    assert [c["source"] for c in mr["conflict_choices"]] == ["photo", "conversation"]
+    assert mr["conflict_choices"][0]["value"] == "yes"
+    assert mr["conflict_choices"][1]["value"] == "no"
+
+    # 2. Manual not-possible marks item with human evidence, rejects empty/signature/unknown, and can reopen
+    assert client.post(f"/api/visits/{vid}/items/photo_roof_overview/not-possible", json={"reason": "   "}).status_code == 400
+    assert client.post(f"/api/visits/{vid}/items/customer_signature/not-possible", json={"reason": "no pen"}).status_code == 400
+    assert client.post(f"/api/visits/{vid}/items/nonexistent/not-possible", json={"reason": "x"}).status_code == 400
+
+    np = client.post(f"/api/visits/{vid}/items/photo_roof_overview/not-possible", json={"reason": "Roof covered in snow"})
+    assert np.status_code == 200
+    np_item = np.json()["result"]["items"]["photo_roof_overview"]
+    assert np_item["status"] == "not possible"
+    assert "Roof covered in snow" in np_item["note"]
+    assert np_item["evidence"][0]["type"] == "human"
+
+    reopened = client.post(f"/api/visits/{vid}/items/photo_roof_overview", json={"value": None})
+    assert reopened.status_code == 200
+    assert reopened.json()["result"]["items"]["photo_roof_overview"]["status"] == "missing"
+
+    # Also test manual not-possible on an answerable item gets replaced when answered
+    client.post(f"/api/visits/{vid}/items/roof_type/not-possible", json={"reason": "Too dark"})
+    ans = client.post(f"/api/visits/{vid}/items/roof_type", json={"value": "gable", "note": "Selected by user"})
+    assert ans.status_code == 200 and ans.json()["result"]["items"]["roof_type"]["status"] == "filled"
+
+    # 3. Customer signature endpoint: validation, save, fetch PNG, export, clear
+    sig_url = f"/api/visits/{vid}/signatures/customer_signature"
+    assert client.get(sig_url).status_code == 404
+    assert client.post(sig_url, json={"image": "not!!base64!!"}).status_code == 400
+    assert client.post(sig_url, json={"image": "data:image/png;base64," + base64.b64encode(_sig_png(blank=True)).decode()}).status_code == 400
+    assert client.post(f"/api/visits/{vid}/signatures/roof_type", json={"image": "data:image/png;base64," + base64.b64encode(_sig_png()).decode()}).status_code == 400
+    monkeypatch.setattr(engine, "MAX_SIGNATURE_BYTES", 50)
+    assert client.post(sig_url, json={"image": "data:image/png;base64," + base64.b64encode(_sig_png()).decode()}).status_code == 413
+    monkeypatch.setattr(engine, "MAX_SIGNATURE_BYTES", 2 * 1024 * 1024)
+
+    # Save valid signature with signer name
+    data_url = "data:image/png;base64," + base64.b64encode(_sig_png()).decode()
+    saved = client.post(sig_url, json={"image": data_url, "signer": "Maria Weber"})
+    assert saved.status_code == 200
+    sig_item = saved.json()["result"]["items"]["customer_signature"]
+    assert sig_item["status"] == "filled" and sig_item["signed"] is True
+    assert sig_item["value"] == "Signed by Maria Weber"
+
+    # PNG endpoint serves valid white-backed PNG
+    png_resp = client.get(sig_url)
+    assert png_resp.status_code == 200 and png_resp.headers["content-type"] == "image/png"
+    im = Image.open(io.BytesIO(png_resp.content))
+    assert im.format == "PNG" and im.mode == "RGB"
+
+    # Export carries signature status and signer evidence
+    exp = client.get(f"/api/visits/{vid}/export").json()
+    assert exp["items"]["customer_signature"]["status"] == "filled"
+    assert exp["items"]["customer_signature"]["evidence"][0]["signer"] == "Maria Weber"
+
+    # Clear signature returns item to needs human & 404 on GET
+    cleared = client.post(sig_url, json={"image": None})
+    assert cleared.status_code == 200
+    assert cleared.json()["result"]["items"]["customer_signature"]["status"] == "needs human"
+    assert client.get(sig_url).status_code == 404
+
+
+# ── 8. SQLite persistence, visit management, targeted photo slots & demo ────
+
+
+def test_sqlite_persistence_survives_restart_and_visit_management(client, tmp_path, monkeypatch):
+    from copilot import store
+
+    db_path = tmp_path / "visits.db"
+    disk_store = store.VisitStore(db_path)
+    monkeypatch.setattr(main, "STORE", disk_store)
+    main.VISITS.clear()
+
+    # Create visit with title, photo, override, not-possible, and signature
+    r = client.post(
+        "/api/visits",
+        files=[("photos", ("roof.jpg", _jpeg(), "image/jpeg"))],
+        data={"title": "Müller · Hauptstr. 12", "transcript": TRANSCRIPT_TEXT},
+    )
+    assert r.status_code == 200
+    vid = r.json()["id"]
+    _wait_batch_done(client, vid)
+    client.post(f"/api/visits/{vid}/items/installer_notes", json={"value": "South gable"})
+    client.post(f"/api/visits/{vid}/items/photo_access_path/not-possible", json={"reason": "Locked door"})
+    sig_b64 = "data:image/png;base64," + base64.b64encode(_sig_png()).decode()
+    client.post(f"/api/visits/{vid}/signatures/customer_signature", json={"image": sig_b64, "signer": "Hans Müller"})
+
+    # Rename visit
+    patched = client.patch(f"/api/visits/{vid}", json={"title": "Müller · Hauptstr. 12A"})
+    assert patched.status_code == 200 and patched.json()["title"] == "Müller · Hauptstr. 12A"
+
+    # Simulate a full server restart: wipe in-memory VISITS and open a brand-new SQLite connection
+    main.VISITS.clear()
+    disk_store.close()
+    reopened_store = store.VisitStore(db_path)
+    monkeypatch.setattr(main, "STORE", reopened_store)
+
+    # Visit list and full visit state (including photo bytes + signature PNG) survive restart!
+    listing = client.get("/api/visits").json()["visits"]
+    assert len(listing) == 1 and listing[0]["id"] == vid and listing[0]["title"] == "Müller · Hauptstr. 12A"
+    assert listing[0]["photo_count"] == 1 and listing[0]["signed"] is True
+
+    reloaded = client.get(f"/api/visits/{vid}").json()
+    assert reloaded["title"] == "Müller · Hauptstr. 12A"
+    assert reloaded["result"]["items"]["installer_notes"]["value"] == "South gable"
+    assert reloaded["result"]["items"]["photo_access_path"]["status"] == "not possible"
+    assert reloaded["result"]["items"]["customer_signature"]["value"] == "Signed by Hans Müller"
+    assert client.get(f"/api/visits/{vid}/photos/roof.jpg").status_code == 200
+    assert client.get(f"/api/visits/{vid}/signatures/customer_signature").status_code == 200
+
+    # Active live call protects visit from deletion (409); ending call allows deletion (200 -> 404)
+    main.LIVE["active-sid-keep"] = main.Live(sid="active-sid-keep", visit=main.VISITS[vid])
+    assert client.delete(f"/api/visits/{vid}").status_code == 409
+    main.LIVE.pop("active-sid-keep", None)
+    assert client.delete(f"/api/visits/{vid}").status_code == 200
+    assert client.get(f"/api/visits/{vid}").status_code == 404
+    assert client.delete(f"/api/visits/{vid}").status_code == 404
+    reopened_store.close()
+
+
+def test_targeted_photo_slot_upload_reassign_and_delete(client):
+    vid = client.post("/api/visits/empty").json()["id"]
+
+    # Invalid slot_id -> 400
+    bad_slot = client.post(
+        f"/api/visits/{vid}/photos",
+        files=[("photos", ("custom.jpg", _jpeg(), "image/jpeg"))],
+        data={"slot_id": "roof_type"},  # radio, not an image slot
+    )
+    assert bad_slot.status_code == 400
+
+    # Upload targeting photo_meter_cabinet_open pins photo immediately even though fake Gemini defaults to photo_access_path
+    r = client.post(
+        f"/api/visits/{vid}/photos",
+        files=[("photos", ("custom.jpg", _jpeg(), "image/jpeg"))],
+        data={"slot_id": "photo_meter_cabinet_open"},
+    )
+    assert r.status_code == 200 and r.json()["slot_id"] == "photo_meter_cabinet_open"
+    s1 = _wait_batch_done(client, vid)
+    assert s1["result"]["items"]["photo_meter_cabinet_open"]["value"] == ["custom.jpg"]
+    assert s1["result"]["items"]["photo_access_path"]["status"] == "missing"
+    p_meta = next(p for p in s1["photos"] if p["name"] == "custom.jpg")
+    assert p_meta["slot_id"] == "photo_meter_cabinet_open"
+
+    # Reassign photo to photo_roof_overview
+    reassigned = client.post(f"/api/visits/{vid}/photos/custom.jpg/slot", json={"item_id": "photo_roof_overview"})
+    assert reassigned.status_code == 200
+    items = reassigned.json()["result"]["items"]
+    assert items["photo_roof_overview"]["value"] == ["custom.jpg"]
+    assert items["photo_meter_cabinet_open"]["status"] == "missing"
+
+    # Reset photo slot back to Auto (AI) -> falls back to fake Gemini's photo_access_path slot
+    auto = client.post(f"/api/visits/{vid}/photos/custom.jpg/slot", json={"item_id": None})
+    assert auto.status_code == 200
+    assert auto.json()["result"]["items"]["photo_access_path"]["value"] == ["custom.jpg"]
+    assert auto.json()["result"]["items"]["photo_roof_overview"]["status"] == "missing"
+
+    # Invalid photo / slot -> 404 / 400
+    assert client.post(f"/api/visits/{vid}/photos/nope.jpg/slot", json={"item_id": "photo_roof_overview"}).status_code == 404
+    assert client.post(f"/api/visits/{vid}/photos/custom.jpg/slot", json={"item_id": "roof_type"}).status_code == 400
+
+    # Delete photo removes it from photos & checklist
+    deleted = client.delete(f"/api/visits/{vid}/photos/custom.jpg")
+    assert deleted.status_code == 200
+    assert deleted.json()["photos"] == []
+    assert deleted.json()["result"]["items"]["photo_access_path"]["status"] == "missing"
+    assert client.delete(f"/api/visits/{vid}/photos/custom.jpg").status_code == 404
+
+
+def test_builtin_sample_visit_fallback_when_no_external_data(client, tmp_path, monkeypatch):
+    # When neither sample_visit nor reonic-challenge exists, Load sample creates a populated built-in demo visit
+    monkeypatch.setattr(main, "ROOT", tmp_path)
+    monkeypatch.setattr(main, "SAMPLE_VISIT", tmp_path / "data" / "sample_visit")
+    r = client.post("/api/visits/sample")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["title"] == "Sample visit · Musterstr. 14"
+    assert len(body["photos"]) == 1 and len(body["segments"]) >= 6
+    _wait_batch_done(client, body["id"])
+
+
+def test_live_frame_focus_ignores_non_image_items_and_keeps_coach_prompt(client):
+    """When live.focus is a radio/checkbox/freetext item, _analyze_frame must still use
+    FRAME_SYSTEM ('any open checklist photo slot') instead of asking the installer to photograph a radio question."""
+    v = main._new_visit()
+    lv = main.Live(sid="non-image-focus-sid", visit=v, focus="roof_type", lang="en")
+    seen_systems = []
+
+    async def capture_sys(model, system, parts):
+        seen_systems.append(system)
+        return json.dumps({
+            "caption": "Blurry wall",
+            "coach": "Point the camera at the roof or meter cabinet.",
+            "quality": {"usable": False, "issues": ["wrong subject"]},
+            "slots": [],
+            "observations": [],
+            "risks": [],
+        })
+
+    gemini.set_backend(capture_sys)
+    asyncio.run(main._analyze_frame(lv, _jpeg(), fast=False))
+    assert len(seen_systems) == 1
+    assert "any open checklist photo slot" in seen_systems[0]
+    assert "Roof shape" not in seen_systems[0]
+    assert 'Also return "coach"' in seen_systems[0]
+
+    # When focused on an actual image item, it targets that specific photo slot
+    lv.focus = "photo_meter_cabinet_open"
+    asyncio.run(main._analyze_frame(lv, _jpeg(), fast=False))
+    assert len(seen_systems) == 2
+    assert '"Photo: meter cabinet (open)"' in seen_systems[1]
+
+
+def test_sqlite_store_concurrent_startup_does_not_lock(tmp_path):
+    """Opening the same SQLite DB concurrently across threads must configure busy_timeout cleanly."""
+    from concurrent.futures import ThreadPoolExecutor
+    from copilot import store
+
+    db_path = tmp_path / "concurrent.db"
+
+    def open_and_save(idx: int):
+        s = store.VisitStore(db_path)
+        try:
+            v = engine.Visit(schema=schema.load(), title=f"Concurrent {idx}")
+            engine.fuse(v)
+            s.save(v)
+            return v.id
+        finally:
+            s.close()
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        ids = list(pool.map(open_and_save, range(6)))
+
+    check = store.VisitStore(db_path)
+    try:
+        listed = {r["id"] for r in check.list_summaries(limit=20)}
+        assert set(ids) <= listed
+    finally:
+        check.close()

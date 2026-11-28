@@ -50,6 +50,10 @@
         <svg class="lang-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
       </div>
 
+      <button class="kyc-icon-btn" id="btnTorch" type="button" title="Flashlight" aria-label="Flashlight" aria-pressed="false" hidden>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6c0 2-2 2-2 4v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V10c0-2-2-2-2-4V2h12z"/><line x1="6" y1="6" x2="18" y2="6"/><line x1="12" y1="12" x2="12" y2="12.01"/></svg>
+      </button>
+
       <button class="kyc-icon-btn" id="btnFlipCam" type="button" title="Switch camera" aria-label="Switch camera" hidden>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><circle cx="12" cy="12" r="3"/><path d="m18 22-3-3 3-3"/><path d="m6 2 3 3-3 3"/></svg>
       </button>
@@ -57,50 +61,6 @@
       <button class="kyc-icon-btn" id="btnMenu" type="button" title="More options" aria-label="More options">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
       </button>
-
-      <!-- Clean shadcn Popover with all secondary pages & settings -->
-      <div class="kyc-menu" id="menuPop" role="menu">
-        <button class="kyc-menu-item" id="btnReport" type="button" disabled>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
-          <span data-i18n="report">Report</span>
-        </button>
-        <button class="kyc-menu-item" id="mPhotos" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
-          <span data-i18n="tabPhotos">Photos</span>
-          <span class="m-badge" id="photoTabCount">0</span>
-        </button>
-        <button class="kyc-menu-item" id="mTranscript" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          <span data-i18n="tabConversation">Conversation</span>
-          <span class="m-badge" id="segTabCount">0</span>
-        </button>
-        <button class="kyc-menu-item" id="mScope" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-          <span data-i18n="projectScope">Project scope</span>
-        </button>
-        <div class="kyc-menu-sep"></div>
-        <button class="kyc-menu-item" id="btnNew" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-          <span data-i18n="newVisit">New visit</span>
-        </button>
-        <button class="kyc-menu-item" id="btnSample" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-          <span data-i18n="loadSample">Load sample</span>
-        </button>
-        <button class="kyc-menu-item" id="btnExport" type="button" disabled>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span data-i18n="exportJson">Export JSON</span>
-        </button>
-        <div class="kyc-menu-sep"></div>
-        <div class="kyc-menu-row">
-          <label class="switch-row">
-            <input type="checkbox" id="watch" class="switch-input" checked />
-            <span class="switch-track"><span class="switch-thumb"></span></span>
-            <span data-i18n="autoCheck">Auto-check camera</span>
-          </label>
-        </div>
-        <div class="kyc-menu-health" id="health" aria-label="Service status"></div>
-      </div>
     </div>
   </header>
 
@@ -139,6 +99,9 @@
         <span></span><span></span><span></span><span></span>
       </div>
       <span class="kyc-voice-tag" id="voiceBadge">Damon · EN</span>
+      <button class="btn btn-outline kyc-mute-btn" id="btnMute" type="button" hidden title="Mute microphone" aria-label="Mute microphone" aria-pressed="false">
+        <svg id="btnMuteIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+      </button>
       <button class="btn btn-default primary kyc-call-btn" id="btnCall" type="button">
         <svg id="btnCallIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
         <span id="btnCallLabel">Start call</span>
@@ -177,6 +140,54 @@
   </div>
 </aside>
 
+<!-- Overflow Popover Menu (top-level so it always floats above .kyc-rail on mobile) -->
+<div class="kyc-menu" id="menuPop" role="menu">
+  <button class="kyc-menu-item" id="btnReport" type="button" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
+    <span data-i18n="report">Report</span>
+  </button>
+  <button class="kyc-menu-item" id="mVisits" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18"/><path d="M3 12h18"/><path d="M3 17h12"/></svg>
+    <span data-i18n="visits">Visits</span>
+  </button>
+  <button class="kyc-menu-item" id="mPhotos" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+    <span data-i18n="tabPhotos">Photos</span>
+    <span class="m-badge" id="photoTabCount">0</span>
+  </button>
+  <button class="kyc-menu-item" id="mTranscript" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    <span data-i18n="tabConversation">Conversation</span>
+    <span class="m-badge" id="segTabCount">0</span>
+  </button>
+  <button class="kyc-menu-item" id="mScope" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+    <span data-i18n="projectScope">Project scope</span>
+  </button>
+  <div class="kyc-menu-sep"></div>
+  <button class="kyc-menu-item" id="btnNew" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    <span data-i18n="newVisit">New visit</span>
+  </button>
+  <button class="kyc-menu-item" id="btnSample" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+    <span data-i18n="loadSample">Load sample</span>
+  </button>
+  <button class="kyc-menu-item" id="btnExport" type="button" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    <span data-i18n="exportJson">Export JSON</span>
+  </button>
+  <div class="kyc-menu-sep"></div>
+  <div class="kyc-menu-row">
+    <label class="switch-row">
+      <input type="checkbox" id="watch" class="switch-input" checked />
+      <span class="switch-track"><span class="switch-thumb"></span></span>
+      <span data-i18n="autoCheck">Auto-check camera</span>
+    </label>
+  </div>
+  <div class="kyc-menu-health" id="health" aria-label="Service status"></div>
+</div>
+
 <!-- SHADCN DIALOGS (all float over the live camera) -->
 
 <!-- Report & Send to Reonic -->
@@ -193,7 +204,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
-    <div class="dialog-body"><div class="gallery" id="gallery"></div></div>
+    <div class="dialog-body"><div class="modal-notice" id="photosNotice" hidden></div><div class="gallery" id="gallery"></div></div>
     <div class="dialog-footer">
       <button class="btn btn-outline btn-sm" id="btnAddPhotos" type="button" data-i18n="addPhotos">Add photos</button>
       <button class="btn btn-default btn-sm primary" type="button" data-close="photosModal" data-i18n="close">Close</button>
@@ -255,6 +266,10 @@
     </div>
     <div class="dialog-body">
       <div class="field">
+        <label class="field-label" for="newVisitTitle" data-i18n="visitLabel">Customer / address (optional)</label>
+        <input class="input" id="newVisitTitle" type="text" maxlength="120" placeholder="e.g. Müller · Hauptstr. 12" />
+      </div>
+      <div class="field">
         <span class="field-label" data-i18n="sitePhotos">Site photos</span>
         <label class="dropzone" id="drop" for="photoInput">
           <div class="dropzone-icon" aria-hidden="true">
@@ -279,6 +294,72 @@
       <div class="dialog-footer-right">
         <button class="btn btn-outline btn-sm" id="btnCancel" type="button" data-i18n="cancel">Cancel</button>
         <button class="btn btn-default btn-sm primary" id="btnAnalyze" type="button" data-i18n="analyzeVisit">Analyze visit</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Saved Visits Switcher -->
+<div class="modal" id="visitsModal" role="dialog" aria-modal="true" aria-labelledby="visitsModalTitle">
+  <div class="dialog">
+    <div class="dialog-header">
+      <div>
+        <h3 class="dialog-title" id="visitsModalTitle" data-i18n="visitsTitle">Saved visits</h3>
+        <p class="dialog-desc" data-i18n="visitsDesc">Switch between site visits or label the current customer home.</p>
+      </div>
+      <button class="btn btn-ghost btn-icon" type="button" data-close="visitsModal" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label class="field-label" for="visitTitleInput" data-i18n="currentVisit">Current visit label</label>
+        <div class="visit-rename-bar">
+          <input class="input" id="visitTitleInput" type="text" maxlength="120" placeholder="e.g. Müller · Hauptstr. 12" />
+          <button class="btn btn-outline btn-sm" id="btnSaveVisitTitle" type="button" data-i18n="save">Save</button>
+        </div>
+      </div>
+      <div class="modal-notice warn" id="visitsNotice" hidden></div>
+      <div class="visits-list" id="visitsList"></div>
+      <div id="visitsEmpty"></div>
+    </div>
+    <div class="dialog-footer">
+      <button class="btn btn-outline btn-sm" id="btnNewEmptyFromVisits" type="button" data-i18n="newEmptyVisit">New empty visit</button>
+      <button class="btn btn-default btn-sm primary" type="button" data-close="visitsModal" data-i18n="close">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Customer Signature Pad -->
+<div class="modal" id="signatureModal" role="dialog" aria-modal="true" aria-labelledby="sigModalTitle">
+  <div class="dialog">
+    <div class="dialog-header">
+      <div>
+        <h3 class="dialog-title" id="sigModalTitle" data-i18n="sigTitle">Customer signature</h3>
+        <p class="dialog-desc" data-i18n="sigDesc">Have the homeowner sign below to confirm the site visit record.</p>
+      </div>
+      <button class="btn btn-ghost btn-icon" type="button" data-close="signatureModal" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label class="field-label" for="sigSignerInput" data-i18n="signerName">Customer name (optional)</label>
+        <input class="input" id="sigSignerInput" type="text" maxlength="120" placeholder="e.g. Maria Weber" />
+      </div>
+      <div class="field">
+        <div class="sig-pad-wrap" id="sigPadWrap">
+          <canvas id="sigCanvas"></canvas>
+          <div class="sig-pad-guide" id="sigGuide" data-i18n="signHere">Sign here</div>
+        </div>
+        <div class="modal-notice warn" id="sigError" hidden></div>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button class="btn btn-ghost btn-sm" id="btnSigClear" type="button" data-i18n="clear">Clear</button>
+      <div class="dialog-footer-right">
+        <button class="btn btn-outline btn-sm" type="button" data-close="signatureModal" data-i18n="cancel">Cancel</button>
+        <button class="btn btn-default btn-sm primary" id="btnSigSave" type="button" disabled data-i18n="saveSignature">Save signature</button>
       </div>
     </div>
   </div>
@@ -337,14 +418,17 @@
 
 const $ = (id) => document.getElementById(id);
 const SID = crypto.randomUUID?.() || [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-let schema = null, visit = null, visitId = null, version = -1, editing = null, expandedItem = null;
-let droppedFiles = [], camOn = false, camStream = null, camDevices = [], camIdx = 0;
-let ws = null, player = null, callLive = false, isRecording = false, curA = null, curU = null;
+let schema = null, visit = null, visitId = null, version = -1, editing = null, markingNp = null, expandedItem = null;
+let droppedFiles = [], camOn = false, camStream = null, camDevices = [], camIdx = 0, torchOn = false;
+const NO_TURN = Symbol("no_turn");
+let ws = null, player = null, callLive = false, isRecording = false, micMuted = false, curA = NO_TURN, curU = NO_TURN, userTurnNew = true;
+let sigItemId = null, sigHasInk = false, sigDrawing = false, sigLastPt = null;
 let currentItem = null, langSwitching = false, wakeLock = null, callAnswers = 0;
-let callStartMs = 0, timerIv = null, orbDecayT = null, echoGateIv = null;
+let callStartMs = 0, timerIv = null, orbDecayT = null, echoGateIv = null, echoGated = false;
 let currentLang = ["en", "es", "de", "fr", "pt"].includes(localStorage.getItem("lang")) ? localStorage.getItem("lang") : "en";
 const schemaCache = {};
 const trCache = { en: {}, es: {}, de: {}, fr: {}, pt: {} };
+const trFailed = { en: new Set(), es: new Set(), de: new Set(), fr: new Set(), pt: new Set() };
 let langMeta = {
   en: { voice_name: "Damon" },
   es: { voice_name: "Mateo" },
@@ -505,6 +589,25 @@ const I18N_X = {
     sentN: "Sent {n} answers to Reonic.", reonicAnswered: "Reonic answered {s}.",
     sendFailed: "Sending failed.", photoSaved: "photo saved", copied: "copied",
     needHuman: "need a human", confirmed: "confirmed by user", reviewReport: "Review report ({a}/{b})",
+    micBlocked: "Microphone blocked: allow mic access to start the call.",
+    callFailed: "Could not start the voice call. Check connection and try again.",
+    callDropped: "Voice call disconnected.",
+    photoUploadRejected: "Some files were skipped: {files}",
+    analyzingPhotos: "Analyzing {n} photo(s)…",
+    muteMic: "Mute microphone", unmuteMic: "Unmute microphone", muted: "Muted",
+    torchOn: "Turn flashlight on", torchOff: "Turn flashlight off", torchFailed: "Flashlight is not available on this camera.",
+    usePhoto: "Use photo: {v}", useConversation: "Use talk: {v}",
+    reopen: "Reopen", npReasonPlaceholder: "Why can't this be checked on site?",
+    sigTitle: "Customer signature", sigDesc: "Have the homeowner sign below to confirm the site visit record.",
+    signerName: "Customer name (optional)", signerPlaceholder: "e.g. Maria Weber",
+    signHere: "Sign here", signBtn: "Sign", resignBtn: "Re-sign", clear: "Clear",
+    saveSignature: "Save signature", sigSaved: "Signature saved", sigBlankError: "Please sign before saving.",
+    visits: "Visits", visitsTitle: "Saved visits", visitsDesc: "Switch between site visits or label the current customer home.",
+    visitLabel: "Customer / address (optional)", visitLabelPlaceholder: "e.g. Müller · Hauptstr. 12",
+    currentVisit: "Current visit label", activeVisit: "Active", unnamedVisit: "Site visit",
+    deleteVisit: "Delete visit", deletePhoto: "Delete photo", slotAuto: "Auto (AI)",
+    photoDeleted: "Photo deleted", visitSaved: "Visit label saved", noVisitsYet: "No saved visits yet.",
+    newEmptyVisit: "New empty visit",
   },
   es: {
     report: "Informe", notPossible: "No posible", thisProject: "Este proyecto:",
@@ -518,6 +621,25 @@ const I18N_X = {
     sentN: "{n} respuestas enviadas a Reonic.", reonicAnswered: "Reonic respondió {s}.",
     sendFailed: "Error al enviar.", photoSaved: "foto guardada", copied: "copiado",
     needHuman: "necesitan revisión", confirmed: "confirmado por el usuario", reviewReport: "Ver informe ({a}/{b})",
+    micBlocked: "Micrófono bloqueado: permite el acceso al micrófono para iniciar la llamada.",
+    callFailed: "No se pudo iniciar la llamada. Revisa la conexión e inténtalo de nuevo.",
+    callDropped: "Llamada de voz desconectada.",
+    photoUploadRejected: "Algunos archivos se omitieron: {files}",
+    analyzingPhotos: "Analizando {n} foto(s)…",
+    muteMic: "Silenciar micrófono", unmuteMic: "Activar micrófono", muted: "Silenciado",
+    torchOn: "Encender linterna", torchOff: "Apagar linterna", torchFailed: "La linterna no está disponible en esta cámara.",
+    usePhoto: "Usar foto: {v}", useConversation: "Usar audio: {v}",
+    reopen: "Reabrir", npReasonPlaceholder: "¿Por qué no se puede comprobar aquí?",
+    sigTitle: "Firma del cliente", sigDesc: "Pide al propietario que firme abajo para confirmar la visita.",
+    signerName: "Nombre del cliente (opcional)", signerPlaceholder: "p. ej. María López",
+    signHere: "Firmar aquí", signBtn: "Firmar", resignBtn: "Volver a firmar", clear: "Borrar",
+    saveSignature: "Guardar firma", sigSaved: "Firma guardada", sigBlankError: "Firma antes de guardar.",
+    visits: "Visitas", visitsTitle: "Visitas guardadas", visitsDesc: "Cambia entre visitas técnicas o etiqueta el domicilio actual.",
+    visitLabel: "Cliente / dirección (opcional)", visitLabelPlaceholder: "p. ej. García · Calle Mayor 12",
+    currentVisit: "Etiqueta de la visita actual", activeVisit: "Activa", unnamedVisit: "Visita técnica",
+    deleteVisit: "Eliminar visita", deletePhoto: "Eliminar foto", slotAuto: "Auto (IA)",
+    photoDeleted: "Foto eliminada", visitSaved: "Etiqueta guardada", noVisitsYet: "Aún no hay visitas guardadas.",
+    newEmptyVisit: "Nueva visita vacía",
   },
   de: {
     report: "Bericht", notPossible: "Nicht möglich", thisProject: "Dieses Projekt:",
@@ -531,6 +653,25 @@ const I18N_X = {
     sentN: "{n} Antworten an Reonic gesendet.", reonicAnswered: "Reonic antwortete {s}.",
     sendFailed: "Senden fehlgeschlagen.", photoSaved: "Foto gespeichert", copied: "kopiert",
     needHuman: "zu prüfen", confirmed: "vom Nutzer bestätigt", reviewReport: "Bericht prüfen ({a}/{b})",
+    micBlocked: "Mikrofon blockiert: bitte Mikrofonzugriff für den Anruf erlauben.",
+    callFailed: "Anruf konnte nicht gestartet werden. Verbindung prüfen und erneut versuchen.",
+    callDropped: "Sprachanruf getrennt.",
+    photoUploadRejected: "Einige Dateien wurden übersprungen: {files}",
+    analyzingPhotos: "Analysiere {n} Foto(s)…",
+    muteMic: "Mikrofon stummschalten", unmuteMic: "Mikrofon aktivieren", muted: "Stumm",
+    torchOn: "Taschenlampe ein", torchOff: "Taschenlampe aus", torchFailed: "Taschenlampe ist für diese Kamera nicht verfügbar.",
+    usePhoto: "Foto übernehmen: {v}", useConversation: "Gespräch übernehmen: {v}",
+    reopen: "Wieder öffnen", npReasonPlaceholder: "Warum vor Ort nicht prüfbar?",
+    sigTitle: "Unterschrift Kunde", sigDesc: "Bitte den Eigentümer unten unterschreiben lassen.",
+    signerName: "Name des Kunden (optional)", signerPlaceholder: "z. B. Maria Weber",
+    signHere: "Hier unterschreiben", signBtn: "Unterschreiben", resignBtn: "Neu unterschreiben", clear: "Löschen",
+    saveSignature: "Unterschrift speichern", sigSaved: "Unterschrift gespeichert", sigBlankError: "Bitte zuerst unterschreiben.",
+    visits: "Termine", visitsTitle: "Gespeicherte Termine", visitsDesc: "Zwischen Vor-Ort-Terminen wechseln oder Adresse benennen.",
+    visitLabel: "Kunde / Adresse (optional)", visitLabelPlaceholder: "z. B. Müller · Hauptstr. 12",
+    currentVisit: "Aktuelle Terminbezeichnung", activeVisit: "Aktiv", unnamedVisit: "Vor-Ort-Termin",
+    deleteVisit: "Termin löschen", deletePhoto: "Foto löschen", slotAuto: "Auto (KI)",
+    photoDeleted: "Foto gelöscht", visitSaved: "Bezeichnung gespeichert", noVisitsYet: "Noch keine gespeicherten Termine.",
+    newEmptyVisit: "Neuer leerer Termin",
   },
   fr: {
     report: "Rapport", notPossible: "Impossible", thisProject: "Ce projet :",
@@ -544,6 +685,25 @@ const I18N_X = {
     sentN: "{n} réponses envoyées à Reonic.", reonicAnswered: "Reonic a répondu {s}.",
     sendFailed: "Échec de l'envoi.", photoSaved: "photo enregistrée", copied: "copié",
     needHuman: "à vérifier", confirmed: "confirmé par l'utilisateur", reviewReport: "Voir le rapport ({a}/{b})",
+    micBlocked: "Micro bloqué : autorisez l’accès au micro pour lancer l’appel.",
+    callFailed: "Impossible de lancer l’appel. Vérifiez la connexion et réessayez.",
+    callDropped: "Appel vocal déconnecté.",
+    photoUploadRejected: "Certains fichiers ont été ignorés : {files}",
+    analyzingPhotos: "Analyse de {n} photo(s)…",
+    muteMic: "Couper le micro", unmuteMic: "Activer le micro", muted: "Muet",
+    torchOn: "Allumer la lampe", torchOff: "Éteindre la lampe", torchFailed: "La lampe torche n’est pas disponible sur cette caméra.",
+    usePhoto: "Garder photo : {v}", useConversation: "Garder audio : {v}",
+    reopen: "Rouvrir", npReasonPlaceholder: "Pourquoi est-ce impossible sur place ?",
+    sigTitle: "Signature client", sigDesc: "Faites signer le propriétaire ci-dessous pour valider la visite.",
+    signerName: "Nom du client (facultatif)", signerPlaceholder: "ex. Marie Laurent",
+    signHere: "Signer ici", signBtn: "Signer", resignBtn: "Re-signer", clear: "Effacer",
+    saveSignature: "Enregistrer la signature", sigSaved: "Signature enregistrée", sigBlankError: "Veuillez signer avant d’enregistrer.",
+    visits: "Visites", visitsTitle: "Visites enregistrées", visitsDesc: "Basculez entre vos visites ou nommez le logement actuel.",
+    visitLabel: "Client / adresse (facultatif)", visitLabelPlaceholder: "ex. Dupont · 12 rue Pasteur",
+    currentVisit: "Nom de la visite actuelle", activeVisit: "Active", unnamedVisit: "Visite technique",
+    deleteVisit: "Supprimer la visite", deletePhoto: "Supprimer la photo", slotAuto: "Auto (IA)",
+    photoDeleted: "Photo supprimée", visitSaved: "Nom enregistré", noVisitsYet: "Aucune visite enregistrée.",
+    newEmptyVisit: "Nouvelle visite vide",
   },
   pt: {
     report: "Relatório", notPossible: "Não possível", thisProject: "Este projeto:",
@@ -557,6 +717,25 @@ const I18N_X = {
     sentN: "{n} respostas enviadas à Reonic.", reonicAnswered: "A Reonic respondeu {s}.",
     sendFailed: "Falha ao enviar.", photoSaved: "foto guardada", copied: "copiado",
     needHuman: "a rever", confirmed: "confirmado pelo utilizador", reviewReport: "Ver relatório ({a}/{b})",
+    micBlocked: "Microfone bloqueado: permita o acesso ao microfone para iniciar a chamada.",
+    callFailed: "Não foi possível iniciar a chamada. Verifique a ligação e tente novamente.",
+    callDropped: "Chamada de voz desconectada.",
+    photoUploadRejected: "Alguns ficheiros foram ignorados: {files}",
+    analyzingPhotos: "A analisar {n} foto(s)…",
+    muteMic: "Silenciar microfone", unmuteMic: "Ativar microfone", muted: "Sem som",
+    torchOn: "Ligar lanterna", torchOff: "Desligar lanterna", torchFailed: "A lanterna não está disponível nesta câmara.",
+    usePhoto: "Usar foto: {v}", useConversation: "Usar áudio: {v}",
+    reopen: "Reabrir", npReasonPlaceholder: "Porque não é possível verificar no local?",
+    sigTitle: "Assinatura do cliente", sigDesc: "Peça ao proprietário para assinar abaixo para confirmar a visita.",
+    signerName: "Nome do cliente (opcional)", signerPlaceholder: "ex. Maria Silva",
+    signHere: "Assinar aqui", signBtn: "Assinar", resignBtn: "Assinar novamente", clear: "Limpar",
+    saveSignature: "Guardar assinatura", sigSaved: "Assinatura guardada", sigBlankError: "Assine antes de guardar.",
+    visits: "Visitas", visitsTitle: "Visitas guardadas", visitsDesc: "Alterne entre visitas ou identifique o local atual.",
+    visitLabel: "Cliente / morada (opcional)", visitLabelPlaceholder: "ex. Silva · Rua Principal 12",
+    currentVisit: "Identificação da visita atual", activeVisit: "Ativa", unnamedVisit: "Visita técnica",
+    deleteVisit: "Eliminar visita", deletePhoto: "Eliminar foto", slotAuto: "Auto (IA)",
+    photoDeleted: "Foto eliminada", visitSaved: "Identificação guardada", noVisitsYet: "Ainda sem visitas guardadas.",
+    newEmptyVisit: "Nova visita vazia",
   },
 };
 for (const [l, v] of Object.entries(I18N_X)) Object.assign(I18N[l] || (I18N[l] = {}), v);
@@ -573,8 +752,12 @@ const fmt = (v) => Array.isArray(v) ? v.join(", ") : (v ?? "");
 const ICONS = {
   phone: `<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>`,
   phoneOff: `<path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="22" y1="2" x2="2" y2="22"/>`,
+  mic: `<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>`,
+  micOff: `<line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" y1="19" x2="12" y2="22"/>`,
   check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
   cam: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`,
+  pen: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>`,
+  quote: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
   alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="12" y1="7" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
   dash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="7" y1="12" x2="17" y2="12"/></svg>`,
 };
@@ -588,8 +771,27 @@ function openModal(id) {
 }
 function closeModal(id) {
   $(id).classList.remove("open");
+  if (id === "photosModal") showPhotosNotice("");
   if (!document.querySelector(".modal.open")) document.body.classList.remove("modal-open");
 }
+
+function showPhotosNotice(text, warn = false) {
+  const el = $("photosNotice");
+  if (!el) return;
+  if (!text) { el.hidden = true; el.textContent = ""; el.className = "modal-notice"; return; }
+  el.textContent = text;
+  el.className = "modal-notice" + (warn ? " warn" : "");
+  el.hidden = false;
+}
+
+function syncMobileReticle() {
+  const reticle = $("reticle"), rail = $("rail");
+  if (!reticle || !rail || window.innerWidth >= 860 || rail.classList.contains("mobile-open")) return;
+  const bottom = Math.round(rail.getBoundingClientRect().bottom);
+  const top = Math.min(Math.max(bottom + 14, 200), Math.max(200, window.innerHeight - 250));
+  reticle.style.setProperty("--mobile-reticle-top", `${top}px`);
+}
+window.addEventListener("resize", () => syncMobileReticle());
 
 function applyI18n() {
   document.documentElement.lang = currentLang;
@@ -599,9 +801,17 @@ function applyI18n() {
     if (typeof val === "string") el.textContent = val;
   });
   $("transcriptInput").placeholder = t("transcriptPlaceholder");
+  if ($("sigSignerInput")) $("sigSignerInput").placeholder = t("signerPlaceholder");
+  if ($("newVisitTitle")) $("newVisitTitle").placeholder = t("visitLabelPlaceholder");
+  if ($("visitTitleInput")) $("visitTitleInput").placeholder = t("visitLabelPlaceholder");
   $("btnCamLabel").textContent = camOn ? t("camOn") : t("startCam");
   $("btnCallLabel").textContent = callLive ? t("endCall") : t("startCall");
+  const muteLabel = micMuted ? t("unmuteMic") : t("muteMic");
+  $("btnMute").title = muteLabel; $("btnMute").setAttribute("aria-label", muteLabel);
+  const torchLabel = torchOn ? t("torchOff") : t("torchOn");
+  $("btnTorch").title = torchLabel; $("btnTorch").setAttribute("aria-label", torchLabel);
   if (!callLive) $("statusText").textContent = t("standby");
+  else updateTimer();
   const voice = langMeta[currentLang]?.voice_name || "Voice";
   $("voiceBadge").textContent = `${voice} · ${currentLang.toUpperCase()}`;
   const open = $("rail").classList.contains("mobile-open");
@@ -624,25 +834,37 @@ async function loadSchemaForLang(lang) {
 async function ensureDynamicTranslations(s) {
   if (!s || currentLang === "en" || translatingBatch) return;
   const cache = trCache[currentLang] || (trCache[currentLang] = {});
+  const failed = trFailed[currentLang] || (trFailed[currentLang] = new Set());
   const needed = new Set();
-  for (const f of s.result?.flags || []) if (f.text && !cache[f.text]) needed.add(f.text);
-  for (const r of Object.values(s.result?.items || {})) if (r.note && !cache[r.note]) needed.add(r.note);
+  for (const f of s.result?.flags || []) if (f.text && !cache[f.text] && !failed.has(f.text)) needed.add(f.text);
+  for (const r of Object.values(s.result?.items || {})) if (r.note && !cache[r.note] && !failed.has(r.note)) needed.add(r.note);
   for (const p of s.photos || []) {
-    if (p.caption && !cache[p.caption]) needed.add(p.caption);
-    for (const iss of p.quality?.issues || []) if (iss && !cache[iss]) needed.add(iss);
+    if (p.caption && !cache[p.caption] && !failed.has(p.caption)) needed.add(p.caption);
+    for (const iss of p.quality?.issues || []) if (iss && !cache[iss] && !failed.has(iss)) needed.add(iss);
   }
   if (!needed.size) return;
   translatingBatch = true;
   const langAtStart = currentLang;
+  let updated = false;
   try {
     const res = await fetch("api/translate", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ lang: langAtStart, texts: [...needed] }),
     }).then((r) => r.json());
-    Object.assign(trCache[langAtStart], res.translations || {});
-    if (currentLang === langAtStart && visit) render(visit);
-  } catch {}
-  finally { translatingBatch = false; }
+    const map = res.translations || {};
+    for (const key of needed) {
+      if (map[key] && map[key] !== key) { cache[key] = map[key]; updated = true; }
+      else failed.add(key);
+    }
+  } catch {
+    for (const key of needed) failed.add(key);
+  } finally {
+    translatingBatch = false;
+  }
+  if (currentLang === langAtStart && visit) {
+    if (updated) render(visit);
+    else ensureDynamicTranslations(visit);
+  }
 }
 
 async function readError(r) {
@@ -658,9 +880,13 @@ async function setLanguage(lang, { fromServer = false } = {}) {
   localStorage.setItem("lang", lang);
   applyI18n();
   if (changed && callLive && !fromServer) {
-    langSwitching = true;
-    endCall();
-    setTimeout(() => startCall(), 250);
+    if (ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "config", language: lang }));
+    } else {
+      langSwitching = true;
+      endCall();
+      setTimeout(() => startCall(), 250);
+    }
   }
   await loadSchemaForLang(lang);
   applyI18n();
@@ -694,7 +920,7 @@ async function setLanguage(lang, { fromServer = false } = {}) {
 $("langSelect").onchange = (e) => setLanguage(e.target.value);
 
 function adopt(state) {
-  visitId = state.id; localStorage.setItem("visitId", visitId); version = -1; editing = null; expandedItem = null;
+  visitId = state.id; localStorage.setItem("visitId", visitId); version = -1; editing = null; markingNp = null; expandedItem = null;
   $("btnExport").disabled = false; $("btnReport").disabled = false;
   render(state);
 }
@@ -741,7 +967,7 @@ function renderProgress(p) {
 function getOrderedItems(itemsMap) {
   const out = [];
   for (const b of schema.blocks) for (const seg of b.segments) {
-    for (const it of seg.items) if (itemsMap[it.id] && it.type !== "signature") out.push({ it, seg, r: itemsMap[it.id] });
+    for (const it of seg.items) if (itemsMap[it.id]) out.push({ it, seg, r: itemsMap[it.id] });
   }
   return out;
 }
@@ -760,6 +986,8 @@ function render(s) {
   if (!(s.progress && s.progress.stage === "photos")) {
     $("railProgress").classList.remove("busy");
     $("progressBar").style.width = `${pct}%`;
+    const pn = $("photosNotice");
+    if (pn && !pn.hidden && !pn.classList.contains("warn")) showPhotosNotice("");
   } else {
     renderProgress(s.progress);
   }
@@ -823,10 +1051,10 @@ function render(s) {
   }
 
   // Render live checklist (pause DOM replacement while an inline editor is actively open)
-  if (!editing) {
+  if (!editing && !markingNp) {
     let html = "";
     for (const b of schema.blocks) for (const seg of b.segments) {
-      const rows = seg.items.filter((i) => items[i.id] && i.type !== "signature");
+      const rows = seg.items.filter((i) => items[i.id]);
       if (!rows.length) continue;
       const segDone = rows.filter((i) => ["filled", "not possible"].includes(items[i.id].status)).length;
       html += `<div class="kyc-sec"><div class="kyc-sec-head"><span>${esc(seg.title)}</span><span>${num(segDone)}/${num(rows.length)}</span></div>`;
@@ -850,15 +1078,25 @@ function render(s) {
   renderScope(s);
 
   // Photos modal content
+  const photoSlots = ordered.filter(({ it }) => it.type === "image").map(({ it }) => it);
+  const slotLabelMap = Object.fromEntries(photoSlots.map((it) => [it.id, cleanLabel(it.label)]));
   if ((s.photos || []).length) {
     $("gallery").innerHTML = s.photos.map((p) => {
       const bad = p.quality && p.quality.usable === false;
       const issuesText = (p.quality?.issues || []).map((iss) => tr(iss)).join(", ");
+      const aiSlots = (p.assigned_slots || []).map((id) => slotLabelMap[id]).filter(Boolean);
+      const autoText = !p.slot_id && aiSlots.length ? `${t("slotAuto")} · ${aiSlots[0]}` : t("slotAuto");
+      const slotOpts = `<option value="" ${!p.slot_id ? "selected" : ""}>${esc(autoText)}</option>` +
+        photoSlots.map((sl) => `<option value="${esc(sl.id)}" ${p.slot_id === sl.id ? "selected" : ""}>${esc(cleanLabel(sl.label))}</option>`).join("");
       return `<figure class="photo-card"><div class="photo-thumb"><img src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(p.name)}" alt="${esc(p.name)}" data-zoom />` +
         `${p.source === "live" ? `<span class="photo-live-tag">${esc(t("live"))}</span>` : ""}</div>` +
         `<figcaption><div class="photo-name" title="${esc(p.name)}">${esc(p.name)}</div>` +
         `<div class="photo-caption">${esc(p.caption ? tr(p.caption) : t("analyzing"))}</div>` +
-        `${bad ? `<div class="photo-issues">${esc(issuesText)}</div>` : ""}</figcaption></figure>`;
+        `${bad ? `<div class="photo-issues">${esc(issuesText)}</div>` : ""}` +
+        `<div class="photo-card-controls"><select class="select photo-slot-select" data-photo-slot="${esc(p.name)}" aria-label="Photo slot">${slotOpts}</select>` +
+        `<button class="btn btn-ghost btn-icon photo-del-btn" type="button" data-photo-del="${esc(p.name)}" title="${esc(t("deletePhoto"))}" aria-label="${esc(t("deletePhoto"))}">` +
+        `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></button></div>` +
+        `</figcaption></figure>`;
     }).join("");
   } else {
     $("gallery").innerHTML = `<div class="empty-state" style="grid-column: 1 / -1">` +
@@ -887,16 +1125,19 @@ function render(s) {
   }
 
   if (currentLang !== "en") ensureDynamicTranslations(s);
+  requestAnimationFrame(syncMobileReticle);
 }
 
 function stepHtml(it, r, { isCurrent, isNextUp, isCompact, isExpanded }) {
   const empty = r.value == null || (Array.isArray(r.value) && !r.value.length) || r.value === "";
   const np = r.status === "not possible";
   const isPhoto = it.type === "image";
+  const isSig = it.type === "signature";
   const label = cleanLabel(it.label);
 
   let ico = "";
   if (r.status === "filled") ico = ICONS.check;
+  else if (isSig) ico = ICONS.pen;
   else if (r.status === "conflict" || r.status === "needs human") ico = ICONS.alert;
   else if (np) ico = ICONS.dash;
   else if (isPhoto) ico = ICONS.cam;
@@ -910,33 +1151,72 @@ function stepHtml(it, r, { isCurrent, isNextUp, isCompact, isExpanded }) {
     valLine = `<div class="step-val">${esc(fmtDisplayValue(it, r.value))}</div>`;
   }
 
+  const sigUrl = (isSig && r.signed)
+    ? `api/visits/${encodeURIComponent(visitId)}/signatures/${encodeURIComponent(it.id)}?v=${num(version)}`
+    : "";
   const thumb = (isPhoto && Array.isArray(r.value) && r.value.length)
     ? `<img class="step-thumb" src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(r.value[0])}" alt="" data-zoom />`
-    : "";
+    : sigUrl
+      ? `<img class="step-sig-thumb" src="${sigUrl}" alt="${esc(label)}" data-zoom />`
+      : "";
 
   const kicker = isCurrent
     ? `<div class="step-kicker">${esc(isPhoto ? t("showMe") : t("nowChecking"))}</div>`
     : "";
 
   const optLabels = it.option_labels || {};
-  const optsHtml = (isCurrent && !isPhoto && Array.isArray(it.options) && it.options.length && r.status !== "filled")
-    ? `<div class="step-opts">${it.options.map((o) => `<span class="step-opt-chip">${esc(optLabels[o] || o)}</span>`).join("")}</div>`
+  const showQuickOpts = (isCurrent || isNextUp) && !isPhoto && !isSig && Array.isArray(it.options) && it.options.length
+    && r.status !== "conflict" && (r.status !== "filled" || (isCurrent && it.type === "checkbox"));
+  const selectedOpts = Array.isArray(r.value) ? r.value : (r.value != null ? [r.value] : []);
+  const optsHtml = showQuickOpts
+    ? `<div class="step-opts">${it.options.map((o) =>
+        `<button type="button" class="step-opt-chip ${selectedOpts.includes(o) ? "selected" : ""}" data-quick-item="${esc(it.id)}" data-quick-opt="${esc(o)}">${esc(optLabels[o] || o)}</button>`
+      ).join("")}</div>`
     : (isCurrent && isPhoto && r.status !== "filled")
       ? `<div class="step-cam-cue">${esc(t("pointCamera"))}</div>`
       : "";
+
+  const conflictHtml = (r.status === "conflict" && Array.isArray(r.conflict_choices) && r.conflict_choices.length)
+    ? `<div class="step-conflict-bar">${r.conflict_choices.map((ch, idx) => {
+        const disp = fmtDisplayValue(it, ch.value);
+        const icon = ch.source === "photo" ? ICONS.cam : ICONS.quote;
+        const txt = ch.source === "photo" ? tf("usePhoto", { v: disp }) : tf("useConversation", { v: disp });
+        return `<button type="button" class="conflict-btn" data-resolve-item="${esc(it.id)}" data-resolve-idx="${idx}">${icon}<span>${esc(txt)}</span></button>`;
+      }).join("")}</div>`
+    : "";
+
+  const signRowHtml = (isSig && !r.signed)
+    ? `<div class="step-sign-row"><button type="button" class="btn btn-outline btn-xs" data-sign="${esc(it.id)}">${esc(t("signBtn"))}</button></div>`
+    : "";
 
   let ev = "";
   for (const e of r.evidence || []) {
     if (e.type === "photo") ev += `<img title="${esc(e.detail || e.file)}" alt="${esc(e.file)}" src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(e.file)}" data-zoom />`;
     else if (e.type === "transcript") ev += `<span class="quote" data-seg="${esc(e.segment)}"><span class="quote-idx">#${esc(e.segment)}</span>“${esc(e.quote)}”${e.translation ? `<span class="quote-tr">→ ${esc(e.translation)}</span>` : ""}</span>`;
-    else if (e.type === "human") ev += `<span class="human">${esc(t("confirmedByYou"))}</span>`;
+    else if (e.type === "signature") ev += `<img class="step-sig-thumb" src="${sigUrl}" alt="${esc(label)}" data-zoom />`;
+    else if (e.type === "human") ev += `<span class="human">${esc(e.note ? tr(e.note) : t("confirmedByYou"))}</span>`;
+  }
+
+  let primaryActions = "";
+  if (isSig) {
+    primaryActions = r.signed
+      ? `<button class="btn btn-outline btn-xs" type="button" data-sign="${esc(it.id)}">${esc(t("resignBtn"))}</button>`
+        + `<button class="btn btn-ghost btn-xs" type="button" data-clear-sig="${esc(it.id)}">${esc(t("clear"))}</button>`
+      : "";
+  } else {
+    primaryActions = (!isPhoto
+      ? `<button class="btn btn-outline btn-xs" type="button" data-edit="${esc(it.id)}">${esc(t("edit"))}</button>`
+      : `<button class="btn btn-outline btn-xs" type="button" data-upload="${esc(it.id)}">${esc(t("addPhoto"))}</button>`)
+      + (np
+        ? `<button class="btn btn-outline btn-xs" type="button" data-clear-np="${esc(it.id)}">${esc(t("reopen"))}</button>`
+        : `<button class="btn btn-ghost btn-xs" type="button" data-np-open="${esc(it.id)}">${esc(t("notPossible"))}</button>`);
   }
 
   const classes = [
     "step", stepStatusClass(r.status), "kind-" + esc(it.type),
     isCurrent ? "current" : "", isNextUp ? "next-up" : "",
     isCompact ? "mobile-compact" : "", isExpanded ? "expanded" : "",
-    editing === it.id ? "editing" : "",
+    editing === it.id ? "editing" : "", markingNp === it.id ? "marking-np" : "",
   ].filter(Boolean).join(" ");
 
   return `<div class="${classes}" data-id="${esc(it.id)}">
@@ -947,17 +1227,20 @@ function stepHtml(it, r, { isCurrent, isNextUp, isCompact, isExpanded }) {
         <div class="step-label">${esc(label)}</div>
         ${valLine}
         ${r.note && !np ? `<div class="step-note">${esc(tr(r.note))}</div>` : ""}
+        ${conflictHtml}
         ${optsHtml}
+        ${signRowHtml}
       </div>
       ${thumb}
     </div>
     <div class="step-detail">
       ${ev ? `<div class="ev">${ev}</div>` : `<div class="r-note">${esc(t("noEvidence"))}</div>`}
       <div class="step-actions">
-        ${!isPhoto ? `<button class="btn btn-outline btn-xs" type="button" data-edit="${esc(it.id)}">${esc(t("edit"))}</button>` : `<button class="btn btn-outline btn-xs" type="button" data-upload="${esc(it.id)}">${esc(t("addPhoto"))}</button>`}
+        ${primaryActions}
         ${codeTag(it)}
       </div>
-      <div class="step-edit-box">${editorHtml(it, r)}</div>
+      ${!isPhoto && !isSig ? `<div class="step-edit-box">${editorHtml(it, r)}</div>` : ""}
+      ${!isSig ? `<div class="step-np-box"><input class="input" type="text" data-np-input placeholder="${esc(t("npReasonPlaceholder"))}" maxlength="300" /><div class="edit-actions"><button class="btn btn-default btn-xs primary" type="button" data-np-save="${esc(it.id)}">${esc(t("save"))}</button><button class="btn btn-ghost btn-xs" type="button" data-np-cancel="1">${esc(t("cancel"))}</button></div></div>` : ""}
     </div>
   </div>`;
 }
@@ -1002,16 +1285,17 @@ function scrollToItem(id) {
 
 // ── interactions ────────────────────────────────────────────────────────
 $("btnMenu").onclick = (e) => { e.stopPropagation(); $("menuPop").classList.toggle("open"); };
-$("flagBar").onclick = () => $("flagsDrawer").classList.toggle("open");
+$("flagBar").onclick = () => { $("flagsDrawer").classList.toggle("open"); requestAnimationFrame(syncMobileReticle); };
 $("btnMobileExpand").onclick = () => {
   const open = $("rail").classList.toggle("mobile-open");
   document.body.classList.toggle("mobile-rail-open", open);
   $("mobileExpandLabel").textContent = open ? t("hide") : t("all");
   if (open && currentItem) setTimeout(() => scrollToItem(currentItem), 80);
-  if (!open) $("checklist").scrollTop = 0;
+  if (!open) { $("checklist").scrollTop = 0; requestAnimationFrame(syncMobileReticle); }
 };
 $("btnRailReport").onclick = () => openReport();
 $("btnReport").onclick = () => openReport();
+$("mVisits").onclick = () => openVisits();
 $("mPhotos").onclick = () => openModal("photosModal");
 $("mTranscript").onclick = () => openModal("transcriptModal");
 $("mScope").onclick = () => openModal("scopeModal");
@@ -1026,6 +1310,81 @@ $("btnSample").onclick = async () => {
   else showCoach({ coach: await readError(r), quality: { usable: false } });
 };
 $("btnAddPhotos").onclick = () => pickPhotos();
+
+async function openVisits() {
+  $("visitsNotice").hidden = true;
+  $("visitTitleInput").value = visit?.title || "";
+  openModal("visitsModal");
+  await loadVisitsList();
+}
+
+async function loadVisitsList() {
+  try {
+    const r = await fetch("api/visits");
+    if (!r.ok) throw new Error(await readError(r));
+    const rows = (await r.json()).visits || [];
+    if (!rows.length) {
+      $("visitsList").innerHTML = "";
+      $("visitsEmpty").innerHTML = `<div class="empty-state"><div class="empty-title">${esc(t("noVisitsYet"))}</div></div>`;
+      return;
+    }
+    $("visitsEmpty").innerHTML = "";
+    $("visitsList").innerHTML = rows.map((v) => {
+      const isCur = v.id === visitId;
+      const when = new Date((v.updated || v.created || 0) * 1000).toLocaleString(currentLang, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      const title = v.title || `${t("unnamedVisit")} · ${when}`;
+      const conflicts = num(v.counts?.conflict);
+      return `<div class="visit-row ${isCur ? "active" : ""}">` +
+        `<button type="button" class="visit-row-main" data-open-visit="${esc(v.id)}">` +
+        `<div class="visit-row-top"><span class="visit-row-title">${esc(title)}</span>` +
+        `${isCur ? `<span class="visit-pill active">${esc(t("activeVisit"))}</span>` : ""}` +
+        `${conflicts > 0 ? `<span class="visit-pill conflict">${num(conflicts)} ${esc(conflicts === 1 ? t("conflict") : t("conflicts"))}</span>` : ""}</div>` +
+        `<div class="visit-row-meta"><span>${num(v.done)} / ${num(v.total)}</span><span>${esc(t("photoCount")(num(v.photo_count)))}</span><span>${esc(when)}</span></div>` +
+        `</button>` +
+        `<button type="button" class="btn btn-ghost btn-icon photo-del-btn" data-del-visit="${esc(v.id)}" title="${esc(t("deleteVisit"))}" aria-label="${esc(t("deleteVisit"))}">` +
+        `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></button></div>`;
+    }).join("");
+  } catch (e) {
+    $("visitsNotice").textContent = e?.message || t("sendFailed");
+    $("visitsNotice").hidden = false;
+  }
+}
+
+$("btnSaveVisitTitle").onclick = async () => {
+  if (!visitId) return;
+  const title = $("visitTitleInput").value.trim();
+  const r = await fetch(`api/visits/${encodeURIComponent(visitId)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }),
+  });
+  if (r.ok) {
+    render(await r.json());
+    await loadVisitsList();
+    showCoach({ coach: t("visitSaved"), quality: { usable: true } });
+  } else {
+    $("visitsNotice").textContent = await readError(r);
+    $("visitsNotice").hidden = false;
+  }
+};
+$("visitTitleInput").onkeydown = (e) => { if (e.key === "Enter") $("btnSaveVisitTitle").click(); };
+$("btnNewEmptyFromVisits").onclick = async () => {
+  const r = await fetch("api/visits/empty", { method: "POST" });
+  if (r.ok) {
+    adopt(await r.json());
+    closeModal("visitsModal");
+  }
+};
+
+$("gallery").addEventListener("change", async (ev) => {
+  const selEl = ev.target.closest("[data-photo-slot]");
+  if (!selEl || !visitId) return;
+  const name = selEl.dataset.photoSlot;
+  const item_id = selEl.value || null;
+  const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(name)}/slot`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item_id }),
+  });
+  if (r.ok) render(await r.json());
+  else showPhotosNotice(await readError(r), true);
+});
 
 document.addEventListener("click", async (ev) => {
   const el = ev.target;
@@ -1072,13 +1431,112 @@ document.addEventListener("click", async (ev) => {
     setTimeout(() => $("seg-" + quoteEl.dataset.seg)?.scrollIntoView({ block: "center", behavior: "smooth" }), 60);
     return;
   }
+  const quickBtn = el.closest("[data-quick-opt]");
+  if (quickBtn && visitId) {
+    ev.stopPropagation();
+    const id = quickBtn.dataset.quickItem, opt = quickBtn.dataset.quickOpt;
+    const it = findItem(id), cur = visit?.result?.items?.[id];
+    if (!it) return;
+    let value = opt;
+    if (it.type === "checkbox") {
+      const prevVals = Array.isArray(cur?.value) ? [...cur.value] : [];
+      value = prevVals.includes(opt) ? prevVals.filter((x) => x !== opt) : [...prevVals, opt];
+    }
+    editing = null; markingNp = null;
+    const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/items/${encodeURIComponent(id)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ value: (Array.isArray(value) && !value.length) ? null : value, note: "Selected by user" }),
+    });
+    if (r.ok) render(await r.json());
+    else showCoach({ coach: await readError(r), quality: { usable: false } });
+    return;
+  }
+  const resolveBtn = el.closest("[data-resolve-item]");
+  if (resolveBtn && visitId) {
+    ev.stopPropagation();
+    const id = resolveBtn.dataset.resolveItem, idx = Number(resolveBtn.dataset.resolveIdx);
+    const ch = visit?.result?.items?.[id]?.conflict_choices?.[idx];
+    if (!ch) return;
+    editing = null; markingNp = null;
+    const note = ch.source === "photo" ? `Confirmed from photo (${ch.file})` : `Confirmed from conversation (#${ch.segment})`;
+    const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/items/${encodeURIComponent(id)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ value: ch.value, note }),
+    });
+    if (r.ok) render(await r.json());
+    else showCoach({ coach: await readError(r), quality: { usable: false } });
+    return;
+  }
+  const signBtn = el.closest("[data-sign]");
+  if (signBtn && visitId) {
+    ev.stopPropagation();
+    openSignature(signBtn.dataset.sign);
+    return;
+  }
+  const clearSigBtn = el.closest("[data-clear-sig]");
+  if (clearSigBtn && visitId) {
+    ev.stopPropagation();
+    const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/signatures/${encodeURIComponent(clearSigBtn.dataset.clearSig)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: null }),
+    });
+    if (r.ok) render(await r.json());
+    else showCoach({ coach: await readError(r), quality: { usable: false } });
+    return;
+  }
+  const npOpenBtn = el.closest("[data-np-open]");
+  if (npOpenBtn) {
+    ev.stopPropagation();
+    editing = null;
+    expandedItem = npOpenBtn.dataset.npOpen;
+    markingNp = npOpenBtn.dataset.npOpen;
+    const row = document.querySelector(sel(markingNp));
+    if (row) {
+      row.classList.remove("editing");
+      row.classList.add("expanded", "marking-np");
+      row.querySelector("[data-np-input]")?.focus();
+    }
+    return;
+  }
+  if (el.closest("[data-np-cancel]")) {
+    ev.stopPropagation();
+    markingNp = null;
+    if (visit) render(visit);
+    return;
+  }
+  const npSaveBtn = el.closest("[data-np-save]");
+  if (npSaveBtn && visitId) {
+    ev.stopPropagation();
+    const id = npSaveBtn.dataset.npSave;
+    const inp = npSaveBtn.closest(".step")?.querySelector("[data-np-input]");
+    const reason = (inp?.value || "").trim();
+    if (!reason) { inp?.focus(); return; }
+    markingNp = null;
+    const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/items/${encodeURIComponent(id)}/not-possible`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }),
+    });
+    if (r.ok) render(await r.json());
+    else { showCoach({ coach: await readError(r), quality: { usable: false } }); if (visit) render(visit); }
+    return;
+  }
+  const clearNpBtn = el.closest("[data-clear-np]");
+  if (clearNpBtn && visitId) {
+    ev.stopPropagation();
+    editing = null; markingNp = null;
+    const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/items/${encodeURIComponent(clearNpBtn.dataset.clearNp)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ value: null }),
+    });
+    if (r.ok) render(await r.json());
+    else showCoach({ coach: await readError(r), quality: { usable: false } });
+    return;
+  }
   const editBtn = el.closest("[data-edit]");
   if (editBtn) {
     ev.stopPropagation();
+    markingNp = null;
     expandedItem = editBtn.dataset.edit;
     editing = editBtn.dataset.edit;
     const row = document.querySelector(sel(editing));
-    if (row) { row.classList.add("expanded", "editing"); row.querySelector("[data-input]")?.focus(); }
+    if (row) { row.classList.remove("marking-np"); row.classList.add("expanded", "editing"); row.querySelector("[data-input]")?.focus(); }
     return;
   }
   if (el.closest("[data-cancel-edit]")) {
@@ -1106,12 +1564,56 @@ document.addEventListener("click", async (ev) => {
     else { alert(await readError(r)); if (visit) render(visit); }
     return;
   }
-  if (el.closest("[data-upload]")) { ev.stopPropagation(); pickPhotos(); return; }
+  const openVisitBtn = el.closest("[data-open-visit]");
+  if (openVisitBtn) {
+    const id = openVisitBtn.dataset.openVisit;
+    const r = await fetch(`api/visits/${encodeURIComponent(id)}`);
+    if (r.ok) { adopt(await r.json()); closeModal("visitsModal"); }
+    else { $("visitsNotice").textContent = await readError(r); $("visitsNotice").hidden = false; }
+    return;
+  }
+  const delVisitBtn = el.closest("[data-del-visit]");
+  if (delVisitBtn) {
+    ev.stopPropagation();
+    const id = delVisitBtn.dataset.delVisit;
+    const r = await fetch(`api/visits/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!r.ok) { $("visitsNotice").textContent = await readError(r); $("visitsNotice").hidden = false; return; }
+    if (id === visitId) {
+      const listRes = await fetch("api/visits").then((x) => x.json()).catch(() => ({ visits: [] }));
+      const next = (listRes.visits || [])[0];
+      if (next) {
+        const nr = await fetch(`api/visits/${encodeURIComponent(next.id)}`);
+        if (nr.ok) adopt(await nr.json());
+      } else {
+        adopt(await fetch("api/visits/empty", { method: "POST" }).then((x) => x.json()));
+      }
+      $("visitTitleInput").value = visit?.title || "";
+    }
+    await loadVisitsList();
+    return;
+  }
+  const delPhotoBtn = el.closest("[data-photo-del]");
+  if (delPhotoBtn && visitId) {
+    ev.stopPropagation();
+    const name = delPhotoBtn.dataset.photoDel;
+    const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(name)}`, { method: "DELETE" });
+    if (r.ok) { render(await r.json()); showPhotosNotice(t("photoDeleted"), false); }
+    else showPhotosNotice(await readError(r), true);
+    return;
+  }
+  const uploadBtn = el.closest("[data-upload]");
+  if (uploadBtn) {
+    ev.stopPropagation();
+    const slot = uploadBtn.dataset.upload;
+    pickPhotos(slot && slot !== "any" ? slot : null);
+    return;
+  }
 
   const toggleEl = el.closest("[data-toggle]");
   if (toggleEl && !el.closest("[data-zoom]")) {
     const id = toggleEl.dataset.toggle;
     if (editing && editing !== id) editing = null;
+    if (markingNp && markingNp !== id) markingNp = null;
     expandedItem = expandedItem === id ? null : id;
     render(visit);
   }
@@ -1122,20 +1624,49 @@ document.addEventListener("keydown", (e) => {
     closeMenu();
     const open = [...document.querySelectorAll(".modal.open")].pop();
     if (open) closeModal(open.id);
-    else if (editing) { editing = null; render(visit); }
+    else if (editing || markingNp) { editing = null; markingNp = null; render(visit); }
   }
   if (e.key === "Enter" && e.target.matches(".step-edit-box .input")) {
     e.target.closest(".step")?.querySelector("[data-save]")?.click();
   }
+  if (e.key === "Enter" && e.target.matches("[data-np-input]")) {
+    e.target.closest(".step")?.querySelector("[data-np-save]")?.click();
+  }
 });
 
-function pickPhotos() {
+function pickPhotos(slotId = null) {
+  if (!visitId) return;
   const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.multiple = true;
   inp.onchange = async () => {
     if (!inp.files.length) return;
     const fd = new FormData(); [...inp.files].forEach((f) => fd.append("photos", f));
-    await fetch(`api/visits/${encodeURIComponent(visitId)}/photos`, { method: "POST", body: fd });
-    pollVisit();
+    if (slotId) fd.append("slot_id", slotId);
+    const inModal = $("photosModal").classList.contains("open");
+    try {
+      const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/photos`, { method: "POST", body: fd });
+      if (!r.ok) {
+        const msg = await readError(r);
+        showCoach({ coach: msg, quality: { usable: false } });
+        if (inModal) showPhotosNotice(msg, true);
+        return;
+      }
+      const data = await r.json().catch(() => ({}));
+      const added = data.added || [];
+      const rejected = data.rejected || [];
+      if (rejected.length) {
+        const msg = tf("photoUploadRejected", { files: rejected.join(", ") });
+        showCoach({ coach: msg, quality: { usable: false } });
+        if (inModal) showPhotosNotice(msg, true);
+      } else if (added.length) {
+        const msg = tf("analyzingPhotos", { n: added.length });
+        showCoach({ coach: msg, quality: { usable: true } });
+        if (inModal) showPhotosNotice(msg, false);
+      }
+      pollVisit();
+    } catch {
+      showCoach({ coach: t("sendFailed"), quality: { usable: false } });
+      if (inModal) showPhotosNotice(t("sendFailed"), true);
+    }
   };
   inp.click();
 }
@@ -1161,6 +1692,7 @@ $("btnEmpty").onclick = async () => {
 $("btnAnalyze").onclick = async () => {
   const fd = new FormData();
   droppedFiles.forEach((f) => fd.append("photos", f));
+  fd.append("title", ($("newVisitTitle")?.value || "").trim());
   fd.append("transcript", $("transcriptInput").value);
   const tf = $("transcriptFile").files[0]; if (tf) fd.append("transcript_file", tf);
   $("btnAnalyze").disabled = true;
@@ -1168,6 +1700,12 @@ $("btnAnalyze").onclick = async () => {
     const r = await fetch("api/visits", { method: "POST", body: fd });
     if (r.ok) {
       adopt(await r.json());
+      droppedFiles = [];
+      if ($("newVisitTitle")) $("newVisitTitle").value = "";
+      $("photoInput").value = "";
+      $("photoCount").textContent = "";
+      $("transcriptInput").value = "";
+      $("transcriptFile").value = "";
       closeModal("newModal");
     } else {
       alert(await readError(r));
@@ -1179,16 +1717,19 @@ $("btnAnalyze").onclick = async () => {
 function openReport() {
   if (!visit || !schema) return;
   const s = visit, items = s.result.items || {}, c = s.counts || {};
-  const asked = Object.keys(items).filter((id) => findItem(id)?.type !== "signature");
+  const asked = Object.keys(items);
   const done = asked.filter((id) => ["filled", "not possible"].includes(items[id].status)).length;
   const ev = (r) => (r.evidence || []).map((e) => e.type === "photo"
     ? `<img src="api/visits/${encodeURIComponent(visitId)}/photos/${encodeURIComponent(e.file)}" alt="${esc(e.file)}" title="${esc(e.file)}" data-zoom>`
+    : e.type === "signature"
+      ? `<img class="r-sig-img" src="api/visits/${encodeURIComponent(visitId)}/signatures/${encodeURIComponent(e.item_id)}?v=${num(version)}" alt="Signature" data-zoom>`
+        + (e.signer ? `<div class="r-quote">${esc(e.signer)}</div>` : "")
     : e.type === "transcript" ? `<div class="r-quote">#${esc(e.segment)} “${esc(e.quote)}”${e.translation ? ` <i>→ ${esc(e.translation)}</i>` : ""}</div>`
-    : e.type === "human" ? `<div class="r-quote">${esc(t("confirmed"))}</div>` : "").join("");
+    : e.type === "human" ? `<div class="r-quote">${esc(e.note ? tr(e.note) : t("confirmed"))}</div>` : "").join("");
 
   let rows = "";
   for (const b of schema.blocks) for (const seg of b.segments) {
-    const its = seg.items.filter((i) => items[i.id] && i.type !== "signature");
+    const its = seg.items.filter((i) => items[i.id]);
     if (!its.length) continue;
     rows += `<tr class="r-seg"><td colspan="4">${esc(seg.title)}</td></tr>`;
     for (const it of its) {
@@ -1203,7 +1744,7 @@ function openReport() {
   const flags = (s.result.flags || []).map((f) => `<div class="flag ${esc(f.level)}"><div class="flag-content">${esc(tr(f.text))}</div></div>`).join("");
   $("reportCard").innerHTML = `
     <div class="dialog-header"><div>
-      <h3 class="dialog-title">${esc(t("reportTitle"))}</h3>
+      <h3 class="dialog-title">${esc(s.title ? `${t("reportTitle")} · ${s.title}` : t("reportTitle"))}</h3>
       <p class="dialog-desc">${esc(new Date().toLocaleString(currentLang))} · ${esc(tf("questionsDone", { d: done, total: asked.length }))}</p>
     </div><button class="btn btn-ghost btn-icon" id="rX" type="button" aria-label="${esc(t("close"))}">✕</button></div>
     <div class="dialog-body">
@@ -1238,7 +1779,132 @@ function openReport() {
   };
 }
 
-// ── camera (auto-on, seamless switch, optical feedback) ─────────────────
+// ── signature pad (high-DPI pointer-events canvas) ──────────────────────
+function syncSigCanvas() {
+  const canvas = $("sigCanvas"), wrap = $("sigPadWrap");
+  if (!canvas || !wrap) return;
+  const rect = wrap.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, Math.round(rect.width * dpr));
+  canvas.height = Math.max(1, Math.round(rect.height * dpr));
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.strokeStyle = "#171717";
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+}
+
+function clearSigCanvas() {
+  const canvas = $("sigCanvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.restore();
+  sigHasInk = false;
+  $("sigPadWrap").classList.remove("has-ink", "drawing");
+  $("btnSigSave").disabled = true;
+  $("sigError").hidden = true;
+}
+
+function openSignature(itemId) {
+  sigItemId = itemId;
+  const it = findItem(itemId);
+  $("sigModalTitle").textContent = it ? cleanLabel(it.label) : t("sigTitle");
+  const curSig = (visit?.result?.items?.[itemId]?.evidence || []).find((e) => e.type === "signature");
+  $("sigSignerInput").value = curSig?.signer || "";
+  $("sigError").hidden = true;
+  openModal("signatureModal");
+  requestAnimationFrame(() => { syncSigCanvas(); clearSigCanvas(); });
+}
+
+(function wireSigPad() {
+  const canvas = $("sigCanvas"), wrap = $("sigPadWrap");
+  if (!canvas || !wrap) return;
+  const pt = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.button && e.button !== 0) return;
+    e.preventDefault();
+    canvas.setPointerCapture?.(e.pointerId);
+    sigDrawing = true;
+    sigLastPt = pt(e);
+    wrap.classList.add("drawing", "has-ink");
+    const ctx = canvas.getContext("2d");
+    ctx.beginPath();
+    ctx.arc(sigLastPt.x, sigLastPt.y, 1.2, 0, Math.PI * 2);
+    ctx.fillStyle = "#171717";
+    ctx.fill();
+    sigHasInk = true;
+    $("btnSigSave").disabled = false;
+    $("sigError").hidden = true;
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!sigDrawing || !sigLastPt) return;
+    e.preventDefault();
+    const cur = pt(e), ctx = canvas.getContext("2d");
+    ctx.beginPath();
+    ctx.moveTo(sigLastPt.x, sigLastPt.y);
+    ctx.lineTo(cur.x, cur.y);
+    ctx.stroke();
+    sigLastPt = cur;
+  });
+  const endStroke = () => {
+    if (!sigDrawing) return;
+    sigDrawing = false;
+    sigLastPt = null;
+    wrap.classList.remove("drawing");
+  };
+  canvas.addEventListener("pointerup", endStroke);
+  canvas.addEventListener("pointercancel", endStroke);
+  $("btnSigClear").onclick = () => clearSigCanvas();
+  $("btnSigSave").onclick = async () => {
+    if (!sigItemId || !visitId) return;
+    if (!sigHasInk) {
+      $("sigError").textContent = t("sigBlankError");
+      $("sigError").hidden = false;
+      return;
+    }
+    $("btnSigSave").disabled = true;
+    try {
+      const image = canvas.toDataURL("image/png");
+      const signer = $("sigSignerInput").value.trim();
+      const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/signatures/${encodeURIComponent(sigItemId)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image, signer }),
+      });
+      if (!r.ok) {
+        $("sigError").textContent = await readError(r);
+        $("sigError").hidden = false;
+        $("btnSigSave").disabled = false;
+        return;
+      }
+      render(await r.json());
+      closeModal("signatureModal");
+      showCoach({ coach: t("sigSaved"), quality: { usable: true } });
+    } catch {
+      $("sigError").textContent = t("sendFailed");
+      $("sigError").hidden = false;
+      $("btnSigSave").disabled = false;
+    }
+  };
+})();
+
+// ── camera (auto-on, seamless switch, torch, optical feedback) ──────────
+function updateTorchUI(supported) {
+  const btn = $("btnTorch");
+  btn.hidden = !supported;
+  btn.classList.toggle("active", torchOn);
+  btn.setAttribute("aria-pressed", String(torchOn));
+  const lbl = torchOn ? t("torchOff") : t("torchOn");
+  btn.title = lbl;
+  btn.setAttribute("aria-label", lbl);
+}
+
 async function openCam(deviceId) {
   const constraints = deviceId
     ? { video: { width: { ideal: 1920 }, height: { ideal: 1080 }, deviceId: { exact: deviceId } } }
@@ -1248,10 +1914,14 @@ async function openCam(deviceId) {
   catch { stream = await navigator.mediaDevices.getUserMedia({ video: true }); }
   camStream?.getTracks().forEach((t) => t.stop());
   camStream = stream;
+  torchOn = false;
   const v = $("video");
   v.srcObject = stream;
   if (v.readyState < 1) await new Promise((ok) => { v.onloadedmetadata = ok; setTimeout(ok, 1200); });
   v.play?.().catch(() => {});
+  const track = stream.getVideoTracks()[0];
+  const caps = track?.getCapabilities?.();
+  updateTorchUI(Boolean(caps && caps.torch));
 }
 
 async function startCamera(silent = false) {
@@ -1281,6 +1951,20 @@ $("btnFlipCam").onclick = async () => {
   const id = camDevices[camIdx].deviceId;
   await openCam(id);
   localStorage.setItem("cam", id);
+};
+$("btnTorch").onclick = async () => {
+  const track = camStream?.getVideoTracks?.()[0];
+  if (!track?.applyConstraints) return;
+  const next = !torchOn;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: next }] });
+    torchOn = next;
+    updateTorchUI(true);
+  } catch {
+    torchOn = false;
+    updateTorchUI(true);
+    showCoach({ coach: t("torchFailed"), quality: { usable: false } });
+  }
 };
 
 function flashShutter() {
@@ -1359,18 +2043,47 @@ function showConfirm(text, np) {
 function setOrb(mode) { $("voiceOrb").className = "kyc-orb" + (mode ? " " + mode : ""); }
 function updateTimer() {
   const s = Math.max(0, Math.floor((Date.now() - callStartMs) / 1000));
-  $("statusText").textContent = `${t("live")} · ${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  const clock = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  $("statusText").textContent = micMuted ? `${t("live")} · ${clock} · ${t("muted")}` : `${t("live")} · ${clock}`;
 }
+
+function syncMicEnabled() {
+  const enabled = !micMuted && !echoGated;
+  player?.audioProcessor?.mediaStream?.getAudioTracks?.().forEach((tr) => {
+    if (tr.enabled !== enabled) tr.enabled = enabled;
+  });
+}
+
+function setMicMuted(muted) {
+  micMuted = Boolean(muted);
+  syncMicEnabled();
+  const btn = $("btnMute");
+  btn.classList.toggle("muted", micMuted);
+  btn.setAttribute("aria-pressed", String(micMuted));
+  $("btnMuteIcon").innerHTML = micMuted ? ICONS.micOff : ICONS.mic;
+  const lbl = micMuted ? t("unmuteMic") : t("muteMic");
+  btn.title = lbl;
+  btn.setAttribute("aria-label", lbl);
+  if (callLive) {
+    setOrb(micMuted ? "muted" : "listening");
+    updateTimer();
+  }
+}
+$("btnMute").onclick = () => { if (callLive) setMicMuted(!micMuted); };
 
 $("btnCall").onclick = () => (callLive ? endCall() : startCall());
 async function startCall() {
   $("btnCall").disabled = true;
+  curA = NO_TURN; curU = NO_TURN; userTurnNew = true;
+  setMicMuted(false);
   setOrb("connecting");
   $("agentLine").textContent = t("connecting");
   $("userLine").textContent = "";
   try {
     if (!camOn) await startCamera(false);
-    const audioConfig = await fetch("api/audio-config").then((r) => r.json());
+    const acResp = await fetch("api/audio-config");
+    if (!acResp.ok) throw new Error(await readError(acResp));
+    const audioConfig = await acResp.json();
     player = new SyncedAudioPlayer({
       basePath: "static/js", sampleRate: 24000, pcmOutput: audioConfig.pcm || false, echoCancellation: true,
       onEncodedAudio: (opus) => { if (isRecording && ws?.readyState === WebSocket.OPEN) ws.send(opus); },
@@ -1383,12 +2096,16 @@ async function startCall() {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const sock = new WebSocket(`${proto}//${location.host}${location.pathname.replace(/\/$/, "")}/ws/call`);
     ws = sock;
+    let opened = false;
     sock.onopen = () => {
+      opened = true;
       sock.send(JSON.stringify({ type: "start", sid: SID, visit_id: visitId, watch: $("watch").checked, language: currentLang }));
       isRecording = true; callLive = true;
       if (!langSwitching) { callAnswers = 0; callStartMs = Date.now(); }
       langSwitching = false;
       document.body.classList.add("incall");
+      $("btnMute").hidden = false;
+      setMicMuted(false);
       $("statusChip").classList.add("live");
       $("statusDot").className = "kyc-dot live";
       updateTimer();
@@ -1402,8 +2119,24 @@ async function startCall() {
       if (visit) render(visit);
     };
     sock.onmessage = (e) => player?.handleMessage(e.data);
-    sock.onclose = () => { if (ws === sock) endCall(); };
-  } catch (e) { console.error(e); endCall(); }
+    sock.onclose = (ev) => {
+      if (ws === sock) {
+        endCall();
+        if (!opened || (ev && ev.code !== 1000 && ev.code !== 1005)) {
+          showCoach({ coach: opened ? t("callDropped") : t("callFailed"), quality: { usable: false } });
+        }
+      }
+    };
+  } catch (e) {
+    console.error(e);
+    langSwitching = false;
+    endCall();
+    const name = e?.name || "";
+    const msg = (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "NotFoundError")
+      ? t("micBlocked")
+      : (e?.message || t("callFailed"));
+    showCoach({ coach: msg, quality: { usable: false } });
+  }
   finally { $("btnCall").disabled = false; }
 }
 
@@ -1416,9 +2149,10 @@ async function startCall() {
 const ECHO_GATE_RMS = 0.004, ECHO_GATE_HOLD_MS = 700;
 function startEchoGate() {
   clearInterval(echoGateIv); echoGateIv = null;
+  echoGated = false;
   const ap = player?.audioProcessor;
-  const an = ap?.outputAnalyser, track = ap?.mediaStream?.getAudioTracks?.()[0];
-  if (!an || !track) return;
+  const an = ap?.outputAnalyser, tracks = ap?.mediaStream?.getAudioTracks?.();
+  if (!an || !tracks?.length) return;
   const buf = new Float32Array(an.fftSize);
   let lastOut = -Infinity;
   echoGateIv = setInterval(() => {
@@ -1428,7 +2162,10 @@ function startEchoGate() {
     const now = performance.now();
     if (Math.sqrt(sum / buf.length) > ECHO_GATE_RMS) lastOut = now;
     const agentAudible = now - lastOut < ECHO_GATE_HOLD_MS;
-    if (track.enabled === agentAudible) track.enabled = !agentAudible;
+    if (echoGated !== agentAudible) {
+      echoGated = agentAudible;
+      syncMicEnabled();
+    }
   }, 30);
 }
 
@@ -1444,6 +2181,10 @@ function endCall() {
   const wasLive = callLive;
   isRecording = false; callLive = false;
   clearInterval(echoGateIv); echoGateIv = null;
+  echoGated = false;
+  curA = NO_TURN; curU = NO_TURN; userTurnNew = true;
+  setMicMuted(false);
+  $("btnMute").hidden = true;
   player?.stop(); player = null;
   clearInterval(timerIv); timerIv = null;
   clearTimeout(orbDecayT);
@@ -1467,7 +2208,10 @@ function endCall() {
 }
 
 function onCustom(m) {
-  if (m.type === "capture") {
+  if (m.type === "event") {
+    if (m.event === "end_of_turn" || m.event === "push_to_llm" || m.event === "llm_started") userTurnNew = true;
+    else if (m.event === "end_tts_audio") player?.scheduleEndOfTurn?.();
+  } else if (m.type === "capture") {
     if (camOn) { setReticle("scanning"); sendFrame(false); }
   } else if (m.type === "focus") {
     const changed = currentItem !== m.item_id;
@@ -1482,20 +2226,31 @@ function onCustom(m) {
     pollVisit();
   } else if (m.type === "error") {
     console.error(m);
+    showCoach({ coach: m.message || t("callFailed"), quality: { usable: false } });
   }
 }
 
 function showLine({ text, turnIdx, isUser }) {
   const el = isUser ? $("userLine") : $("agentLine");
-  if (isUser ? curU !== turnIdx : curA !== turnIdx) {
-    el.textContent = "";
-    if (isUser) curU = turnIdx; else curA = turnIdx;
+  if (isUser) {
+    if (userTurnNew || (turnIdx != null && curU !== turnIdx)) {
+      el.textContent = "";
+      userTurnNew = false;
+      curU = turnIdx ?? NO_TURN;
+    }
+  } else {
+    userTurnNew = true;
+    const key = turnIdx ?? -1;
+    if (curA === NO_TURN || curA !== key) {
+      el.textContent = "";
+      curA = key;
+    }
   }
   el.textContent = (el.textContent + " " + text).trim();
   if (callLive) {
     setOrb(isUser ? "user" : "speaking");
     clearTimeout(orbDecayT);
-    orbDecayT = setTimeout(() => { if (callLive) setOrb("listening"); }, 1800);
+    orbDecayT = setTimeout(() => { if (callLive) setOrb(micMuted ? "muted" : "listening"); }, 1800);
   }
 }
 </script>
