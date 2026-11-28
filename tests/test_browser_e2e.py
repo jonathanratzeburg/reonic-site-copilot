@@ -70,10 +70,12 @@ async def _fake_gemini(model, system, parts):
                 "quality": {"usable": True, "issues": []},
                 "slots": [{"item_id": "photo_meter_cabinet_open", "fit": 0.95}],
                 "observations": [
-                    {"item_id": "meter_cabinet_condition", "value": "old (wooden board / screw-in fuses)", "confidence": 0.9, "detail": "wooden board"},
+                    {"item_id": "meter_cabinet_condition", "value": "old (wooden board / screw-in fuses)", "confidence": 0.9,
+                     "detail": "wooden board", "box_2d": [120, 180, 620, 820]},
                     {"item_id": "meter_cabinet_replacement", "value": "yes", "confidence": 0.88, "detail": "screw fuses"},
                 ],
-                "risks": [{"level": "high", "text": "Old wooden meter cabinet"}],
+                "risks": [{"level": "high", "text": "Old wooden meter cabinet", "box_2d": [80, 120, 860, 880]}],
+                "specs": [{"label": "Brand", "value": "Hager"}, {"label": "Fuse", "value": "35 A"}],
             })
         return json.dumps({
             "caption": f"Captured {fn}",
@@ -282,6 +284,16 @@ def test_desktop_and_mobile_full_browser_e2e(live_server):
             page.click("#btnMenu")
             page.click("#mPhotos")
             page.wait_for_selector("#photosModal.open")
+            # Verify bounding-box callout badge + OCR specs render in Gallery and interactive boxes render in Lightbox
+            assert page.locator("#gallery .photo-box-tag").count() >= 1
+            assert "Hager" in page.locator("#gallery").text_content()
+            page.locator('#gallery img[data-photo-name="meter.jpg"]').click()
+            page.wait_for_selector("#lightbox.open")
+            assert page.locator("#lightBoxes .lb-box").count() >= 1
+            assert "Hager" in page.locator("#lightMeta").text_content()
+            page.click("#btnToggleBoxes")
+            assert page.locator("#lightBoxes").evaluate("el => el.classList.contains('hidden-boxes')")
+            page.click("#lightboxClose")
             # Reassign extra.jpg to photo_meter
             page.select_option('#gallery [data-photo-slot="extra.jpg"]', "photo_meter")
             page.wait_for_function("() => document.querySelector('.step[data-id=\"photo_meter\"]')?.classList.contains('st-filled')", timeout=5000)
@@ -312,11 +324,18 @@ def test_desktop_and_mobile_full_browser_e2e(live_server):
             page.click("#btnRailReport")
             page.wait_for_selector("#reportModal.open")
             assert "Weber · Berliner Str. 9" in page.locator("#reportCard .dialog-title").text_content()
+            assert page.locator("#rReadyCard").is_visible()
+            page.click("#rFollowup")
+            page.wait_for_selector("#followupText", timeout=5000)
+            assert "Photos needed:" in page.locator("#followupText").input_value()
             assert page.locator("#reportCard .r-table-wrap").bounding_box()["height"] > 200
             assert page.locator("#reportCard .r-sig-img").evaluate("img => img.naturalWidth > 50")
             page.click("#rClose")
 
-            # Live call: Torch + Mic Mute + in-place language switch (NO reconnect) + Mobile 390x844 layout!
+            # Desktop room quick-jump chips appear and jump cleanly
+            assert page.locator("#roomStrip.show .kyc-room-chip").count() >= 2
+
+            # Live call: Torch + Mic Mute + in-place language switch (NO reconnect) + unexpected drop auto-reconnect!
             page.click("#btnTorch")
             page.click("#btnCall")
             page.wait_for_function("() => document.body.classList.contains('incall')", timeout=5000)
@@ -326,6 +345,14 @@ def test_desktop_and_mobile_full_browser_e2e(live_server):
             page.wait_for_timeout(250)
             assert len(ws_connections) == 1
             assert any(m.get("type") == "config" and m.get("language") == "es" for m in ws_sent)
+
+            # Simulate abnormal cellular drop (code 1006) -> auto-reconnects seamlessly
+            ws_connections[-1].close(code=1006)
+            page.wait_for_function("() => document.body.classList.contains('incall')", timeout=5000)
+            deadline = time.monotonic() + 4.0
+            while len(ws_connections) < 2 and time.monotonic() < deadline:
+                page.wait_for_timeout(120)
+            assert len(ws_connections) == 2, f"Expected auto-reconnect WS, got {len(ws_connections)}"
 
             # Mobile viewport checks: topbar + dock fit, overflow menu floats ABOVE checklist rail, reticle clears rail!
             page.set_viewport_size({"width": 390, "height": 844})

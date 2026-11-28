@@ -75,7 +75,7 @@ def _get_client():
     return _client
 
 
-async def _gemini_backend(model: str, system: str, parts: list) -> str:
+async def _gemini_backend(model: str, system: str, parts: list, response_schema: dict | None = None) -> str:
     from google.genai import types
     contents = []
     for p in parts:
@@ -83,15 +83,31 @@ async def _gemini_backend(model: str, system: str, parts: list) -> str:
             contents.append(types.Part.from_bytes(data=p[1], mime_type="image/jpeg"))
         else:
             contents.append(str(p))
-    resp = await _get_client().aio.models.generate_content(
-        model=model,
-        contents=contents,
-        config=types.GenerateContentConfig(
-            system_instruction=system,
-            response_mime_type="application/json",
-            temperature=0.2,
-        ),
-    )
+    cfg_kwargs = {
+        "system_instruction": system,
+        "response_mime_type": "application/json",
+        "temperature": 0.2,
+    }
+    if response_schema is not None:
+        cfg_kwargs["response_json_schema"] = response_schema
+    try:
+        resp = await _get_client().aio.models.generate_content(
+            model=model,
+            contents=contents,
+            config=types.GenerateContentConfig(**cfg_kwargs),
+        )
+    except Exception as exc:
+        # Safety fallback if an older/custom model rejects JSON schema constraints
+        if response_schema is not None and "schema" in str(exc).lower():
+            log.warning("Gemini rejected response_json_schema (%s); retrying plain JSON", exc)
+            cfg_kwargs.pop("response_json_schema", None)
+            resp = await _get_client().aio.models.generate_content(
+                model=model,
+                contents=contents,
+                config=types.GenerateContentConfig(**cfg_kwargs),
+            )
+        else:
+            raise
     return resp.text or ""
 
 
@@ -106,14 +122,18 @@ def parse_json(text: str):
         raise
 
 
-async def ask_json(system: str, parts: list, model: str | None = None, retries: int = 2):
+async def ask_json(system: str, parts: list, model: str | None = None, retries: int = 2,
+                   response_schema: dict | None = None):
     """Run one structured call. `parts` mixes text and ("image", jpeg_bytes)."""
-    backend = _backend or _gemini_backend
     last = None
     async with _sem:
         for attempt in range(retries + 1):
             try:
-                return parse_json(await backend(model or MODEL, system, parts))
+                if _backend is not None:
+                    raw = await _backend(model or MODEL, system, parts)
+                else:
+                    raw = await _gemini_backend(model or MODEL, system, parts, response_schema=response_schema)
+                return parse_json(raw)
             except Exception as exc:  # network, quota, malformed JSON
                 last = exc
                 log.warning("gemini call failed (attempt %d): %s", attempt + 1, exc)
