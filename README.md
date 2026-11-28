@@ -136,7 +136,8 @@ uv run uvicorn main:app --reload --port 8420
 - **Live call:** *Start call* (it turns the camera on). Keep *Auto-check camera* on: every ~3.5 s a
   frame is checked silently and shots that fill a missing photo slot are saved.
 - **On a phone:** the camera needs HTTPS, e.g. `cloudflared tunnel --url http://localhost:8420`, then
-  open the printed URL on the phone.
+  open the printed URL on the phone. Set `COPILOT_PASSWORD=<any password>` in `.env` first: the app
+  refuses access from outside this computer without one, and the phone asks for it once.
 - **Batch:** *New visit* → drop photos + paste or attach a transcript (`.txt` or Reonic's `.json`) →
   *Analyze visit*. *Load sample* uses `data/sample_visit/` if present, else Reonic's transcript-1 and
   the first 10 photos.
@@ -200,9 +201,9 @@ uv run python scripts/sim_call.py --lang es  # rehearse a Spanish call in text m
   used as-is.
 - **Send to Reonic** is a demo unless `REONIC_WEBHOOK_URL` is set; Reonic's API for writing checklist
   answers wasn't available, so the payload follows their suggested output format plus part ids.
-- **Visits live in memory:** a server restart loses them (the most recent 200 are kept). No login by
-  default: set `COPILOT_PASSWORD` before exposing the app to the internet. Uploads are size- and
-  rate-limited either way (see [SECURITY.md](SECURITY.md)).
+- **Visits live in memory:** a server restart loses them (the most recent 200 are kept). On your own
+  computer there is no login; from outside (tunnel, other machine) the app needs `COPILOT_PASSWORD`.
+  Uploads are size- and rate-limited either way (see [SECURITY.md](SECURITY.md)).
 - **Languages:** the voice stack (Gradium) speaks English, French, German, Spanish and Portuguese, and
   the app offers all five. Polish or Russian would need another speech provider.
 - **Rules by wording:** domain flags find questions by their text, so a checklist with very
@@ -217,7 +218,7 @@ main.py                 FastAPI app: REST API, live call (gradbot websocket), ca
 copilot/engine.py       pipeline: photo analysis, transcript extraction, grounding, fusion, flags, call script, export
 copilot/schema.py       checklist loader: Reonic's format → questions, options with part ids, photo slots, visibility
 copilot/gemini.py       Gemini wrapper (JSON output, retries, image downscaling and size limits)
-copilot/guard.py        request guard: size limits, rate limits, optional password (COPILOT_PASSWORD)
+copilot/guard.py        request guard: size and rate limits; remote access only with COPILOT_PASSWORD
 SECURITY.md             Aikido scan results and how each finding was fixed
 static/index.html       single-page UI (shadcn/ui style, 5 languages): full-screen call, checklist, report
 static/styles.css       design system
