@@ -27,6 +27,7 @@ os.chdir(ROOT)
 # then only has generic answers, which still shows the follow-ups and the wrap-up).
 if "--reonic" not in sys.argv:
     os.environ.setdefault("CHECKLIST_SCHEMA", str(ROOT / "data" / "schema.sample.json"))
+os.environ.setdefault("VISITS_DB", ":memory:")
 
 import main  # noqa: E402  (loads .env and maps the LLM settings)
 
@@ -110,7 +111,8 @@ async def agent_turn(client, live, messages, tools, log):
 
 async def run(lang: str, max_turns: int) -> None:
     v = main._new_visit()
-    live = main.Live(sid="sim", visit=v, lang=lang)
+    first = main.engine.next_item(v)
+    live = main.Live(sid="sim", visit=v, focus=first["item_id"] if first else None, lang=lang)
     v.language = lang
     tools = [{"type": "function", "function": {"name": n, "description": d, "parameters": p}}
              for n, d, p in main.TOOL_SPECS]

@@ -481,12 +481,11 @@ async def add_photos(visit_id: str, photos: list[UploadFile] = File(...), slot_i
     if not names:
         raise fastapi.HTTPException(400, f"No photo added: {', '.join(map(str, rejected))}")
 
-    if focus is not None:
-        engine.fuse(v)  # place photo into the targeted slot immediately while Gemini analyzes it
-
     own_progress = v.progress.get("stage") != "photos"
     if own_progress:
         v.progress = {"stage": "photos", "done": 0, "total": len(names)}
+    # Persist uploaded photos immediately (and place targeted slots) while Gemini analyzes in background
+    engine.fuse(v)
 
     async def run():
         async def one(n: str):
@@ -984,7 +983,18 @@ def _prompt(live: Live) -> str:
         if live.lang != "en" else
         "- Speak in English unless the installer switches to another language."
     )
-    first = engine.next_item(v)
+    first = None
+    if live.focus:
+        script = engine.script_items(v)
+        total = len(script)
+        done = sum(1 for _, r in script if r["status"] not in engine.OPEN_STATUSES)
+        for it, r in script:
+            if it.id == live.focus and r["status"] in engine.OPEN_STATUSES:
+                first = engine._brief_open(it, r)
+                first["progress"] = f"{done} of {total} done"
+                break
+    if first is None:
+        first = engine.next_item(v)
     if first:
         opts = f" Options: {', '.join(first['options'])}." if first.get("options") else ""
         start_block = (
@@ -1324,9 +1334,16 @@ async def ws_call(websocket: fastapi.WebSocket):
         lang = _norm_lang(msg.get("language"))
         sid = str(msg.get("sid") or "")
         sid = sid if len(sid) >= 16 else secrets.token_urlsafe(16)  # frames are posted to /api/frames/{sid}
+        req_focus = str(msg.get("focus_item_id") or "")
+        req_open = (
+            req_focus
+            if req_focus and v.result.get("items", {}).get(req_focus, {}).get("status") in engine.OPEN_STATUSES
+            and (_item(v, req_focus) is not None and _item(v, req_focus).type != "signature")
+            else None
+        )
         first_open = engine.next_item(v)
         live = Live(sid=sid, visit=v, websocket=tap,
-                    focus=first_open["item_id"] if first_open else None,
+                    focus=req_open or (first_open["item_id"] if first_open else None),
                     watching=bool(msg.get("watch")), lang=lang)
         v.language = lang
         LIVE[live.sid] = live
@@ -1379,6 +1396,9 @@ async def ws_call(websocket: fastapi.WebSocket):
         live = holder.get("live")
         if live:
             live.visit.log("Live call ended")
+            live.visit.version += 1
+            live.visit.updated = time.time()
+            STORE.save(live.visit)
             LIVE.pop(live.sid, None)
             live.websocket = None
             _schedule_live_extract(live, fast=False)

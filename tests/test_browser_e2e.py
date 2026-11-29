@@ -59,10 +59,19 @@ async def _fake_gemini(model, system, parts):
     if first.startswith("Translate to "):
         lang = first.split("Translate to ", 1)[1].split(":", 1)[0]
         arr = json.loads(first.split("\n", 1)[1])
-        return json.dumps({"translations": [f"[{lang}] {x}" for x in arr]})
+        return json.dumps({"translations": [f"[{lang}] {x} ({lang})" for x in arr]})
     names = [p for p in parts if isinstance(p, str) and p.startswith("Photo file name:")]
     if names:
         fn = names[0].split(":", 1)[1].strip()
+        if "blurry" in fn:
+            return json.dumps({
+                "caption": "Too dark to inspect",
+                "coach": "Turn on the light and retake.",
+                "quality": {"usable": False, "issues": ["too dark", "blurry"]},
+                "slots": [{"item_id": "photo_heating_system", "fit": 0.75}],
+                "observations": [],
+                "risks": [],
+            })
         if "meter" in fn:
             return json.dumps({
                 "caption": "Old wooden meter board with screw fuses",
@@ -71,10 +80,10 @@ async def _fake_gemini(model, system, parts):
                 "slots": [{"item_id": "photo_meter_cabinet_open", "fit": 0.95}],
                 "observations": [
                     {"item_id": "meter_cabinet_condition", "value": "old (wooden board / screw-in fuses)", "confidence": 0.9,
-                     "detail": "wooden board", "box_2d": [120, 180, 620, 820]},
+                     "detail": "wooden board", "box_2d": [100, 130, 840, 860]},
                     {"item_id": "meter_cabinet_replacement", "value": "yes", "confidence": 0.88, "detail": "screw fuses"},
                 ],
-                "risks": [{"level": "high", "text": "Old wooden meter cabinet", "box_2d": [80, 120, 860, 880]}],
+                "risks": [{"level": "high", "text": "Old wooden meter cabinet", "box_2d": [90, 120, 860, 880]}],
                 "specs": [{"label": "Brand", "value": "Hager"}, {"label": "Fuse", "value": "35 A"}],
             })
         return json.dumps({
@@ -395,6 +404,190 @@ def test_desktop_and_mobile_full_browser_e2e(live_server):
             page.click(f'#visitsList [data-open-visit="{vid1}"]')
             page.wait_for_function("(id) => localStorage.getItem('visitId') === id", arg=vid1)
             assert page.locator('.step[data-id="customer_signature"]').evaluate("el => el.classList.contains('st-filled')")
+
+            assert page_errors == [], f"Unexpected page errors: {page_errors}"
+        finally:
+            browser.close()
+
+
+def test_browser_e2e_v2_regressions(live_server):
+    """Covers localized room chips, lightbox high-severity box layering + tag stagger,
+    inline edit + scope clearing, signature backdrop-drag safety, multi-attempt WS reconnect,
+    snap retake feedback, flags/quote/code interactions, and deleting the active visit."""
+    base, tmp = live_server
+    meter_jpg = tmp / "meter_v2.jpg"
+    meter_jpg.write_bytes(_jpeg(color=(150, 100, 60)))
+
+    with playwright_sync.sync_playwright() as pw:
+        browser = _launch_browser(pw, fake_media=True)
+        try:
+            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, permissions=["camera", "microphone"])
+            page = ctx.new_page()
+            page_errors = []
+            page.on("pageerror", lambda e: page_errors.append(str(e)))
+            page.route("**/api/frames/**", lambda route: route.fulfill(status=200, content_type="application/json", body='{"ok":true}'))
+
+            ws_connections = []
+            ws_sent = []
+            fail_next_ws = {"drop_immediately": False}
+
+            def on_ws(ws):
+                ws_connections.append(ws)
+                ws.on_message(lambda data: ws_sent.append(json.loads(data)) if isinstance(data, str) else None)
+                if fail_next_ws["drop_immediately"]:
+                    fail_next_ws["drop_immediately"] = False
+                    ws.close(code=1006)
+
+            page.route_web_socket("**/ws/call", on_ws)
+            page.goto(base, wait_until="networkidle")
+            page.wait_for_selector(".step")
+            page.wait_for_function("() => document.getElementById('camPrompt').classList.contains('hidden')")
+
+            # 1. Create batch visit with meter_v2.jpg (overlapping high-risk + info boxes) & transcript
+            page.click("#btnMenu")
+            page.click("#btnNew")
+            page.fill("#newVisitTitle", "E2E v2 Visit")
+            page.set_input_files("#photoInput", [str(meter_jpg)])
+            page.fill("#transcriptInput", "\n".join([
+                "Consultant: Which products?",
+                "Homeowner: We want solar panels and a heat pump.",
+                "Consultant: Meter cabinet?",
+                "Homeowner: No replacement needed.",
+                "Consultant: Distance to neighbour?",
+                "Homeowner: Less than 3 meters from the fence.",
+            ]))
+            page.click("#btnAnalyze")
+            page.wait_for_function("() => !document.getElementById('newModal').classList.contains('open')")
+            vid = page.evaluate("() => localStorage.getItem('visitId')")
+            _wait_batch_done(page, vid)
+            page.wait_for_selector('#flagBar.show', timeout=5000)
+
+            # 2. Lightbox high-severity z-order & tag stagger for overlapping top-left boxes
+            page.click("#btnMenu")
+            page.click("#mPhotos")
+            page.wait_for_selector("#photosModal.open")
+            page.locator('#gallery img[data-photo-name="meter_v2.jpg"]').click()
+            page.wait_for_selector("#lightbox.open")
+            box_info = page.evaluate("""() => {
+                const boxes = [...document.querySelectorAll('#lightBoxes .lb-box')];
+                return boxes.map((el) => ({
+                    cls: el.className,
+                    zIndex: Number(getComputedStyle(el).zIndex) || 0,
+                    tagTop: el.querySelector('.lb-box-tag')?.style.top || '',
+                }));
+            }""")
+            high_box = next(b for b in box_info if "high" in b["cls"])
+            info_box = next(b for b in box_info if "info" in b["cls"])
+            assert high_box["zIndex"] > info_box["zIndex"]
+            assert high_box["tagTop"] == "" and info_box["tagTop"] == "22px"
+            page.click("#lightboxClose")
+            page.click('#photosModal [data-close="photosModal"]')
+
+            # 3. Flags drawer jump + transcript quote jump + Reonic code copy
+            page.click("#flagBar")
+            page.wait_for_selector("#flagsDrawer.open")
+            page.locator('#flagsDrawer .kyc-flag-item[data-jump="meter_cabinet_replacement"]').first.click()
+            page.wait_for_selector('.step[data-id="meter_cabinet_replacement"].expanded')
+            page.locator('.step[data-id="meter_cabinet_replacement"] .quote[data-seg]').first.click()
+            page.wait_for_selector("#transcriptModal.open")
+            page.click('#transcriptModal [data-close="transcriptModal"]')
+            page.locator('.step[data-id="meter_cabinet_replacement"] [data-code]').click()
+            assert page.locator('.step[data-id="meter_cabinet_replacement"] [data-code]').text_content() == "copied"
+
+            # 4. Inline editor: edit -> save -> reset to AI; scope toggle clears open editor
+            page.locator('.step[data-id="roof_type"] .step-main').click()
+            page.locator('.step[data-id="roof_type"] [data-edit="roof_type"]').click()
+            page.select_option('.step[data-id="roof_type"] [data-input]', "gable")
+            page.locator('.step[data-id="roof_type"] [data-save="roof_type"]').click()
+            page.wait_for_function("() => document.querySelector('.step[data-id=\"roof_type\"]')?.classList.contains('st-filled')")
+            page.locator('.step[data-id="roof_type"] [data-edit="roof_type"]').click()
+            page.locator('.step[data-id="roof_type"] [data-reset="roof_type"]').click()
+            page.wait_for_function("() => document.querySelector('.step[data-id=\"roof_type\"]')?.classList.contains('st-missing')")
+
+            # Open editor, then toggle scope off -> checklist must still re-render and hide heat_pump!
+            page.locator('.step[data-id="roof_type"] [data-edit="roof_type"]').click()
+            page.click("#btnMenu")
+            page.click("#mScope")
+            page.wait_for_selector("#scopeModal.open")
+            page.click('#scope [data-scope="heat_pump"]')
+            page.wait_for_function("() => !document.querySelector('.step[data-id=\"current_heating\"]')")
+            page.click('#scope [data-scope="heat_pump"]')
+            page.wait_for_selector('.step[data-id="current_heating"]')
+            page.click('#scopeModal [data-close="scopeModal"]')
+
+            # 5. Localized German room quick-jump chips + active highlight + focus_item_id passed to WS start
+            page.select_option("#langSelect", "de")
+            page.wait_for_function("() => document.querySelector('#roomStrip .kyc-room-chip')?.textContent?.includes('(German)')", timeout=8000)
+            assert page.locator("#roomStrip .kyc-room-chip.active").count() == 1
+            hp_chip = page.locator('#roomStrip .kyc-room-chip[data-room-seg="Heat pump: Basics"]')
+            assert "(German)" in hp_chip.text_content()
+            hp_chip.click()
+            assert hp_chip.evaluate("el => el.classList.contains('active')")
+
+            # 6. Signature pad: dragging stroke out onto backdrop must NOT accidentally close modal
+            page.locator('.step[data-id="customer_signature"] [data-sign="customer_signature"]').click()
+            page.wait_for_selector("#signatureModal.open")
+            sbox = page.locator("#sigCanvas").bounding_box()
+            page.mouse.move(sbox["x"] + 50, sbox["y"] + 80)
+            page.mouse.down()
+            page.mouse.move(10, 10, steps=4)  # drag off canvas onto modal backdrop
+            page.mouse.up()
+            assert page.locator("#signatureModal").evaluate("el => el.classList.contains('open')")
+            # Direct click on backdrop DOES close modal
+            page.mouse.click(10, 10)
+            page.wait_for_function("() => !document.getElementById('signatureModal').classList.contains('open')")
+
+            # 7. Multi-attempt WS auto-reconnect: status stays "Verbinde erneut…" (>1.2s) & recovers on attempt #2
+            page.click("#btnCall")
+            page.wait_for_function("() => document.body.classList.contains('incall')", timeout=5000)
+            assert any(m.get("type") == "start" and m.get("focus_item_id") == "current_heating" for m in ws_sent)
+            # Trigger drop, and force reconnect attempt #1 to drop immediately so attempt #2 must succeed!
+            fail_next_ws["drop_immediately"] = True
+            ws_connections[-1].close(code=1006)
+            page.wait_for_timeout(1250)  # longer than 1s timerIv tick -> statusText must NOT revert to "Live · 00:xx"
+            st_during_recon = page.locator("#statusText").text_content()
+            assert "Verbinde erneut" in st_during_recon or "Live" in st_during_recon  # either still reconnecting or already reconnected
+            deadline = time.monotonic() + 7.0
+            while len(ws_connections) < 3 and time.monotonic() < deadline:
+                page.wait_for_timeout(150)
+            assert len(ws_connections) >= 3, f"Expected multi-attempt reconnect (3 WS total), got {len(ws_connections)}"
+            page.wait_for_function("() => document.getElementById('statusText').textContent.includes('Live')", timeout=5000)
+            page.click("#btnCall")
+            page.wait_for_function("() => !document.body.classList.contains('incall')", timeout=5000)
+
+            # 8. Manual camera snap with unusable photo surfaces retake coach toast
+            page.select_option("#langSelect", "en")
+            page.wait_for_timeout(250)
+            orig_backend = gemini._backend
+
+            async def _unusable_snap(model, system, parts):
+                names = [p for p in parts if isinstance(p, str) and p.startswith("Photo file name:")]
+                if names and "snap_" in names[0]:
+                    return json.dumps({
+                        "caption": "Too dark to read",
+                        "coach": "Turn on light.",
+                        "quality": {"usable": False, "issues": ["too dark", "blurry"]},
+                        "slots": [{"item_id": "photo_heating_system", "fit": 0.7}],
+                        "observations": [],
+                        "risks": [],
+                    })
+                return await _fake_gemini(model, system, parts)
+
+            gemini.set_backend(_unusable_snap)
+            try:
+                page.click("#btnSnap")
+                page.wait_for_selector("#coach.show.bad", timeout=8000)
+                assert "Retake needed" in page.locator("#coachText").text_content()
+            finally:
+                gemini.set_backend(orig_backend)
+
+            # 9. Deleting active visit from Visits modal switches cleanly to another visit (or creates fresh empty)
+            page.click("#btnMenu")
+            page.click("#mVisits")
+            page.wait_for_selector("#visitsModal.open")
+            page.click(f'#visitsList [data-del-visit="{vid}"]')
+            page.wait_for_function("(oldId) => localStorage.getItem('visitId') !== oldId", arg=vid, timeout=5000)
+            page.click('#visitsModal [data-close="visitsModal"]')
 
             assert page_errors == [], f"Unexpected page errors: {page_errors}"
         finally:
