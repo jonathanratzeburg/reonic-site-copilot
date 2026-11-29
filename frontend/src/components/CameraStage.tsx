@@ -151,9 +151,14 @@ export function CameraOverlay({
 
       {/* Top-center Live Focus / Vision Coach HUD */}
       <div
+        style={
+          {
+            "--mobile-reticle-top": `${mobileReticleTop}px`,
+          } as React.CSSProperties
+        }
         className={cn(
           "pointer-events-none absolute top-[68px] left-1/2 z-[8] flex w-full max-w-[min(460px,88%)] -translate-x-1/2 flex-col items-center gap-2 transition-opacity",
-          "max-[859px]:static max-[859px]:translate-x-0 max-[859px]:max-w-full",
+          "max-[859px]:top-[var(--mobile-reticle-top,252px)] max-[859px]:max-w-[calc(100%-24px)]",
           mobileRailOpen && "max-[859px]:opacity-0"
         )}
       >
@@ -220,7 +225,7 @@ export function CameraOverlay({
       <div
         id="camPrompt"
         className={cn(
-          "kyc-cam-prompt absolute top-1/2 left-1/2 z-[4] w-[min(330px,88%)] -translate-x-1/2 -translate-y-1/2 transition-opacity duration-200",
+          "kyc-cam-prompt absolute top-1/2 left-1/2 z-[4] w-[min(330px,88%)] -translate-x-1/2 -translate-y-1/2 transition-opacity duration-200 max-[859px]:top-[60%]",
           camOn ? "hidden pointer-events-none opacity-0" : "pointer-events-auto"
         )}
       >

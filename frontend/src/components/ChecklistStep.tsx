@@ -108,9 +108,12 @@ export function ChecklistStep({
   const [npReason, setNpReason] = useState("");
   const editInputRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null);
   const npInputRef = useRef<HTMLInputElement | null>(null);
+  const wasEditingRef = useRef(false);
 
   useEffect(() => {
-    if (isEditing) {
+    // Only seed the inline editor when entering edit mode so background visit polls
+    // (which return fresh r.value array references) never wipe unsaved edits or steal focus.
+    if (isEditing && !wasEditingRef.current) {
       if (it.type === "checkbox") {
         setEditChecks(Array.isArray(r.value) ? [...r.value] : []);
       } else {
@@ -120,6 +123,7 @@ export function ChecklistStep({
       }
       requestAnimationFrame(() => editInputRef.current?.focus());
     }
+    wasEditingRef.current = isEditing;
   }, [isEditing, it.type, r.value]);
 
   useEffect(() => {

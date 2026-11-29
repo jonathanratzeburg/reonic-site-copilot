@@ -114,6 +114,7 @@ export interface VisitEvent {
 export interface ReadinessBlocker {
   item_id: string;
   label: string;
+  type?: ItemType;
   status: ItemStatus;
 }
 

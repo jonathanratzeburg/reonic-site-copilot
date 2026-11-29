@@ -445,7 +445,11 @@ async def patch_visit(visit_id: str, body: VisitPatch):
 async def delete_visit(visit_id: str):
     if any(live.visit.id == visit_id for live in LIVE.values()):
         raise fastapi.HTTPException(409, "Cannot delete a visit while a live call is active")
-    existed = (VISITS.pop(visit_id, None) is not None) | STORE.delete(visit_id)
+    popped = VISITS.pop(visit_id, None)
+    if popped is not None:
+        popped.deleted = True
+        popped._persist = None
+    existed = (popped is not None) | STORE.delete(visit_id)
     if not existed:
         raise fastapi.HTTPException(404, "Unknown visit")
     return {"deleted": visit_id}
@@ -481,23 +485,32 @@ async def add_photos(visit_id: str, photos: list[UploadFile] = File(...), slot_i
     if not names:
         raise fastapi.HTTPException(400, f"No photo added: {', '.join(map(str, rejected))}")
 
-    own_progress = v.progress.get("stage") != "photos"
-    if own_progress:
+    if v._active_photo_jobs == 0 and v.progress.get("stage") != "photos":
         v.progress = {"stage": "photos", "done": 0, "total": len(names)}
+    else:
+        v.progress["total"] = int(v.progress.get("total") or 0) + len(names)
+    v._active_photo_jobs += 1
     # Persist uploaded photos immediately (and place targeted slots) while Gemini analyzes in background
     engine.fuse(v)
 
     async def run():
         async def one(n: str):
+            if v.deleted:
+                return
             try:
                 await engine.analyze_photo(v, n, focus=focus)
             except Exception as exc:
                 v.log(f"{n}: analysis failed ({exc})", "error")
-            if own_progress:
-                v.progress["done"] += 1
+            if not v.deleted:
+                v.progress["done"] = int(v.progress.get("done") or 0) + 1
 
-        await asyncio.gather(*(one(n) for n in names))
-        if own_progress:
+        try:
+            await asyncio.gather(*(one(n) for n in names))
+        finally:
+            v._active_photo_jobs = max(0, v._active_photo_jobs - 1)
+        if v.deleted:
+            return
+        if v._active_photo_jobs == 0:
             v.progress["stage"] = "done"
         engine.fuse(v)
         v.log(f"Added {len(names)} photo(s), checklist updated")
@@ -687,6 +700,8 @@ class Live:
     watching: bool = False
     watch_busy: bool = False
     extract_busy: bool = False
+    extract_pending: bool = False
+    extract_pending_fast: bool = True
     live_turns_since_extract: int = 0
     detected_segment: str | None = None
     user_turn: int | None = None
@@ -719,7 +734,12 @@ async def _notify_live_update(visit: engine.Visit, item_id: str, summary: str) -
 
 
 def _schedule_live_extract(live: Live, fast: bool = True) -> None:
-    if live.extract_busy or not gemini.available():
+    if not gemini.available() or live.visit.deleted:
+        return
+    if live.extract_busy:
+        live.extract_pending = True
+        if not fast:
+            live.extract_pending_fast = False
         return
     live_segs = [s for s in live.visit.segments if s.get("source") == "live" and s.get("text")]
     if not live_segs or max(int(s["idx"]) for s in live_segs) <= live.visit.live_extracted_up_to:
@@ -736,6 +756,11 @@ def _schedule_live_extract(live: Live, fast: bool = True) -> None:
             log.warning("live transcript extraction failed: %s", exc)
         finally:
             live.extract_busy = False
+            if live.extract_pending and not live.visit.deleted:
+                next_fast = live.extract_pending_fast
+                live.extract_pending = False
+                live.extract_pending_fast = True
+                _schedule_live_extract(live, fast=next_fast)
 
     try:
         asyncio.get_running_loop().create_task(_run())
@@ -1163,7 +1188,8 @@ async def _on_tool(live: Live, handle, input_handle=None) -> None:
                                         "ask": "Ask a short follow-up that offers the options."})
                 return
             seg, grounded_quote = hit
-            v.skips.pop(it.id, None)  # a real answer replaces "not possible"
+            v.skips.pop(it.id, None)      # a real answer replaces "not possible"
+            v.overrides.pop(it.id, None)  # a newer spoken answer replaces an earlier manual override
             v.live_answers.append({"item_id": it.id, "value": coerced, "segment": seg, "quote": grounded_quote,
                                    "translation": args.get("translation", ""), "confidence": 0.8})
             res = engine.fuse(v)["items"].get(it.id, {})
