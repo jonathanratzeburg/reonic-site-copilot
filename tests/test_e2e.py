@@ -1418,3 +1418,209 @@ def test_live_call_turn0_room_pivot_and_ui_sync(client):
         assert lv.focus == r_focus.json()["item_id"]
     finally:
         main.LIVE.pop(lv.sid, None)
+
+
+# ── 10. E2E v2 regressions: concurrent WAL, live extract safety, focus/persist ──
+
+
+def test_sqlite_store_heavy_concurrent_startup_and_writes(tmp_path):
+    """Multiple concurrent threads/connections initializing WAL + writing photos/overrides never lock."""
+    from concurrent.futures import ThreadPoolExecutor
+    from copilot import store
+
+    db_path = tmp_path / "heavy_concurrent.db"
+
+    def worker(idx: int):
+        s = store.VisitStore(db_path)
+        try:
+            v = engine.Visit(schema=schema.load(), title=f"Worker {idx}")
+            v._persist = s.save
+            engine.add_photo(v, f"p_{idx}.jpg", _jpeg())
+            engine.correct(v, "roof_type", "gable")
+            engine.fuse(v)
+            v.title = f"Worker {idx} updated"
+            s.save(v)
+            return v.id
+        finally:
+            s.close()
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        ids = list(pool.map(worker, range(10)))
+
+    check = store.VisitStore(db_path)
+    try:
+        listed = {r["id"] for r in check.list_summaries(limit=50)}
+        assert set(ids) <= listed
+        sample = check.load(ids[0])
+        assert sample is not None and sample.title.endswith("updated")
+        assert len(sample.photos) == 1
+    finally:
+        check.close()
+
+
+def test_extract_live_transcript_never_clobbers_explicit_answers_or_skips(client, tmp_path, monkeypatch):
+    """Background live extraction must never overwrite explicit record_answer/skips even at confidence 1.0,
+    and must persist live_extracted_up_to even when zero new answers are added."""
+    from copilot import store
+
+    db_path = tmp_path / "extract_persist.db"
+    disk_store = store.VisitStore(db_path)
+    monkeypatch.setattr(main, "STORE", disk_store)
+    main.VISITS.clear()
+
+    vid = client.post("/api/visits/empty").json()["id"]
+    v = main.VISITS[vid]
+    v.segments.extend([
+        {"idx": 0, "speaker": "On site", "text": "The roof has flat tiles and a chimney.", "source": "live"},
+        {"idx": 1, "speaker": "On site", "text": "Actually sorry, beaver tail tiles, and I cannot check roof condition.", "source": "live"},
+    ])
+    # Voice agent explicitly recorded self-corrected beaver tail (0.8) and skipped roof_condition
+    v.live_answers.append({
+        "item_id": "roof_tile_type",
+        "value": "beaver tail",
+        "segment": 1,
+        "quote": "beaver tail tiles",
+        "confidence": 0.8,
+    })
+    engine.mark_not_possible(v, "roof_condition", "Too high to inspect", "cannot check roof condition")
+
+    async def aggressive_backend(model, system, parts):
+        return json.dumps({
+            "answers": [
+                # Tries to clobber explicit record_answer with earlier quote at confidence 1.0
+                {"item_id": "roof_tile_type", "value": "flat tile", "segment": 0,
+                 "quote": "The roof has flat tiles", "confidence": 1.0},
+                # Tries to resurrect a skipped item
+                {"item_id": "roof_condition", "value": "good", "segment": 0,
+                 "quote": "The roof has flat tiles", "confidence": 1.0},
+                # Legitimate missed answer that SHOULD be captured (confidence capped <= 0.75)
+                {"item_id": "roof_obstacles", "value": ["chimney"], "segment": 0,
+                 "quote": "and a chimney", "confidence": 1.0},
+            ],
+            "risks": [],
+        })
+
+    gemini.set_backend(aggressive_backend)
+    r1 = client.post(f"/api/visits/{vid}/extract-live")
+    assert r1.status_code == 200
+    body1 = r1.json()
+    assert body1["extracted"] == 1
+    assert body1["result"]["items"]["roof_tile_type"]["value"] == "beaver tail"
+    assert body1["result"]["items"]["roof_condition"]["status"] == "not possible"
+    assert body1["result"]["items"]["roof_obstacles"]["value"] == ["chimney"]
+    assert body1["result"]["items"]["roof_obstacles"]["confidence"] <= 0.75
+
+    # Append a filler live segment that extracts 0 answers -> live_extracted_up_to still persists across restart
+    v.segments.append({"idx": 2, "speaker": "On site", "text": "Okay thanks.", "source": "live"})
+    async def empty_backend(model, system, parts):
+        return json.dumps({"answers": [], "risks": []})
+    gemini.set_backend(empty_backend)
+    r2 = client.post(f"/api/visits/{vid}/extract-live")
+    assert r2.status_code == 200 and r2.json()["extracted"] == 0
+
+    main.VISITS.clear()
+    reloaded = disk_store.load(vid)
+    assert reloaded is not None and reloaded.live_extracted_up_to == 2
+    disk_store.close()
+
+
+def test_ws_call_honors_preselected_focus_and_persists_live_segments_on_close(client, tmp_path, monkeypatch):
+    """WS start honors focus_item_id in STARTING ITEM and persists live segments + end event on close."""
+    from copilot import store
+
+    db_path = tmp_path / "ws_persist.db"
+    disk_store = store.VisitStore(db_path)
+    monkeypatch.setattr(main, "STORE", disk_store)
+    main.VISITS.clear()
+
+    vid = client.post("/api/visits/empty").json()["id"]
+    sid = "ws-focus-persist-0123456789"
+    seen_configs = []
+
+    class FakeInputHandle:
+        async def send_audio(self, data): pass
+        async def send_config(self, cfg): seen_configs.append(cfg)
+        async def close(self): pass
+
+    class FakeOutputHandle:
+        def __init__(self):
+            self._done = asyncio.Event()
+        async def receive(self):
+            await self._done.wait()
+            return None
+
+    async def fake_run(**kwargs):
+        seen_configs.append(kwargs["session_config"])
+        out_h = FakeOutputHandle()
+        inp_h = FakeInputHandle()
+        async def close_both():
+            out_h._done.set()
+        inp_h.close = close_both
+        return inp_h, out_h
+
+    monkeypatch.setattr(main.gradbot.websocket.gradbot, "run", fake_run)
+    monkeypatch.setattr(gemini, "available", lambda: False)  # keep test strictly offline (no background extract)
+
+    with client.websocket_connect("/ws/call") as ws:
+        ws.send_json({
+            "type": "start",
+            "sid": sid,
+            "visit_id": vid,
+            "watch": False,
+            "language": "en",
+            "focus_item_id": "current_heating",
+        })
+        deadline = time.monotonic() + 2.0
+        while sid not in main.LIVE and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert sid in main.LIVE
+        assert main.LIVE[sid].focus == "current_heating"
+        assert "Current heating system" in seen_configs[0].instructions
+        # Simulate an un-fused live STT segment right before hangup
+        main.LIVE[sid].visit.segments.append({
+            "idx": 0, "speaker": "On site", "text": "We have a Viessmann gas boiler", "source": "live", "lang": "en",
+        })
+        ws.send_json({"type": "stop"})
+
+    # Simulate restart: wipe in-memory visits and verify live segment & call-ended event survived in SQLite
+    main.VISITS.clear()
+    reloaded = disk_store.load(vid)
+    assert reloaded is not None
+    assert any("Viessmann gas boiler" in s["text"] for s in reloaded.segments)
+    assert any("Live call ended" in e["text"] for e in reloaded.events)
+    disk_store.close()
+
+
+def test_add_photos_without_slot_persists_immediately_and_bumps_version(client, tmp_path, monkeypatch):
+    """Uploading photos without slot_id bumps version and persists photo bytes immediately before Gemini finishes."""
+    from copilot import store
+
+    db_path = tmp_path / "photo_persist.db"
+    disk_store = store.VisitStore(db_path)
+    monkeypatch.setattr(main, "STORE", disk_store)
+    main.VISITS.clear()
+
+    gate = asyncio.Event()
+
+    async def slow_backend(model, system, parts):
+        await gate.wait()
+        return await _default_fake_backend(model, system, parts)
+
+    gemini.set_backend(slow_backend)
+    vid = client.post("/api/visits/empty").json()["id"]
+    v0 = client.get(f"/api/visits/{vid}").json()["version"]
+
+    r = client.post(
+        f"/api/visits/{vid}/photos",
+        files=[("photos", ("access.jpg", _jpeg(), "image/jpeg"))],
+    )
+    assert r.status_code == 200
+    st = client.get(f"/api/visits/{vid}").json()
+    assert st["version"] > v0
+    assert any(p["name"] == "access.jpg" for p in st["photos"])
+
+    # Verify photo bytes are already in SQLite even while Gemini is blocked
+    reloaded = disk_store.load(vid)
+    assert reloaded is not None and "access.jpg" in reloaded.photos
+    gate.set()
+    disk_store.close()

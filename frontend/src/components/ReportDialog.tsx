@@ -69,6 +69,7 @@ interface ReportDialogProps {
   visit: VisitState | null;
   onJumpToItem: (itemId: string) => void;
   onOpenLightbox: (src: string, photoName?: string) => void;
+  onError?: (msg: string) => void;
 }
 
 function statusBadgeTone(s: ItemStatus): string {
@@ -112,6 +113,7 @@ export function ReportDialog({
   visit,
   onJumpToItem,
   onOpenLightbox,
+  onError,
 }: ReportDialogProps) {
   const [activeTab, setActiveTab] = useState<"answers" | "flags" | "payload">("answers");
   const [tableQuery, setTableQuery] = useState("");
@@ -219,6 +221,8 @@ export function ReportDialog({
           // clipboard optional
         }
       }
+    } catch (e) {
+      onError?.(e instanceof Error ? e.message : t(lang, "sendFailed"));
     } finally {
       setFollowupLoading(false);
     }

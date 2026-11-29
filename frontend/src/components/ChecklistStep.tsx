@@ -467,7 +467,7 @@ export function ChecklistStep({
                       onClick={() =>
                         e.segment != null && onJumpToSegment(e.segment)
                       }
-                      className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-border bg-secondary px-2 py-1 text-left text-[12px] text-foreground transition-colors hover:border-neutral-400 hover:bg-accent"
+                      className="quote inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-border bg-secondary px-2 py-1 text-left text-[12px] text-foreground transition-colors hover:border-neutral-400 hover:bg-accent"
                     >
                       <span className="font-mono text-[10.5px] text-muted-foreground">
                         #{e.segment}

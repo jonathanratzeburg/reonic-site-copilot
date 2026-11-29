@@ -734,7 +734,8 @@ export default function App() {
 
   const waitForPhotoFeedback = useCallback(
     async (photoName: string, timeoutMs = 15000) => {
-      const deadline = Date.now() + timeoutMs;
+      const startMs = Date.now();
+      const deadline = startMs + timeoutMs;
       while (Date.now() < deadline && visitRef.current?.id) {
         await new Promise((ok) => setTimeout(ok, 650));
         try {
@@ -767,6 +768,7 @@ export default function App() {
             }
             return;
           }
+          if (p && st.progress?.stage === "done" && Date.now() - startMs > 1800) break;
         } catch {
           // continue
         }
@@ -948,6 +950,33 @@ export default function App() {
     async () => {}
   );
 
+  const scheduleReconnect = useCallback(() => {
+    wsRef.current = null;
+    callLiveRef.current = false;
+    setCallLive(false);
+    isRecordingRef.current = false;
+    if (echoGateIvRef.current) clearInterval(echoGateIvRef.current);
+    echoGateIvRef.current = null;
+    echoGatedRef.current = false;
+    setAnalyserNode(null);
+    playerRef.current?.stop();
+    playerRef.current = null;
+    wsReconnectingRef.current = true;
+    setReconnecting(true);
+    wsReconnectAttemptsRef.current += 1;
+    setOrbMode("connecting");
+    showCoach({
+      coach: t(langRef.current, "reconnecting"),
+      quality: { usable: false },
+    });
+    const delay = 1000 * Math.pow(2, wsReconnectAttemptsRef.current - 1);
+    wsReconnectTimerRef.current = window.setTimeout(() => {
+      if (!wsManualCloseRef.current && wsReconnectingRef.current) {
+        startCallRef.current({ isReconnect: true });
+      }
+    }, delay);
+  }, [showCoach]);
+
   const handleSetLanguage = useCallback(
     async (nextCode: LangCode, { fromServer = false } = {}) => {
       const code = normalizeLang(nextCode);
@@ -1127,6 +1156,7 @@ export default function App() {
               visit_id: visitRef.current?.id || "",
               watch: watchRef.current,
               language: langRef.current,
+              focus_item_id: currentItemRef.current || undefined,
             })
           );
 
@@ -1166,40 +1196,20 @@ export default function App() {
             if (
               !wsManualCloseRef.current &&
               !langSwitchingRef.current &&
-              opened &&
+              (opened || isReconnect) &&
               abnormal &&
               wsReconnectAttemptsRef.current < 3
             ) {
-              wsRef.current = null;
-              isRecordingRef.current = false;
-              if (echoGateIvRef.current) clearInterval(echoGateIvRef.current);
-              echoGateIvRef.current = null;
-              echoGatedRef.current = false;
-              setAnalyserNode(null);
-              playerRef.current?.stop();
-              playerRef.current = null;
-              wsReconnectingRef.current = true;
-              setReconnecting(true);
-              wsReconnectAttemptsRef.current += 1;
-              setOrbMode("connecting");
-              showCoach({
-                coach: t(langRef.current, "reconnecting"),
-                quality: { usable: false },
-              });
-              const delay = 1000 * Math.pow(2, wsReconnectAttemptsRef.current - 1);
-              wsReconnectTimerRef.current = window.setTimeout(() => {
-                if (!wsManualCloseRef.current && wsReconnectingRef.current) {
-                  startCallRef.current({ isReconnect: true });
-                }
-              }, delay);
+              scheduleReconnect();
               return;
             }
             endCall();
             if (!opened || abnormal) {
               showCoach({
-                coach: opened
-                  ? t(langRef.current, "callDropped")
-                  : t(langRef.current, "callFailed"),
+                coach:
+                  opened || isReconnect
+                    ? t(langRef.current, "callDropped")
+                    : t(langRef.current, "callFailed"),
                 quality: { usable: false },
               });
             }
@@ -1207,22 +1217,32 @@ export default function App() {
         };
       } catch (e) {
         console.error(e);
-        langSwitchingRef.current = false;
-        endCall();
         const err = e as { name?: string; message?: string };
         const name = err?.name || "";
-        const msg =
+        const isPermErr =
           name === "NotAllowedError" ||
           name === "PermissionDeniedError" ||
-          name === "NotFoundError"
-            ? t(langRef.current, "micBlocked")
-            : err?.message || t(langRef.current, "callFailed");
+          name === "NotFoundError";
+        if (
+          isReconnect &&
+          !wsManualCloseRef.current &&
+          !isPermErr &&
+          wsReconnectAttemptsRef.current < 3
+        ) {
+          scheduleReconnect();
+          return;
+        }
+        langSwitchingRef.current = false;
+        endCall();
+        const msg = isPermErr
+          ? t(langRef.current, "micBlocked")
+          : err?.message || t(langRef.current, "callFailed");
         showCoach({ coach: msg, quality: { usable: false } });
       } finally {
         setCallBusy(false);
       }
     },
-    [endCall, onCustom, setMutedState, showCoach, showLine, startCamera, startEchoGate]
+    [endCall, onCustom, scheduleReconnect, setMutedState, showCoach, showLine, startCamera, startEchoGate]
   );
 
   startCallRef.current = startCall;
@@ -1271,6 +1291,8 @@ export default function App() {
 
   const handleSelectRoom = useCallback(
     (segment: string, firstOpenId: string) => {
+      setEditingItem(null);
+      setMarkingNpItem(null);
       if (firstOpenId) {
         setCurrentItem(firstOpenId);
         window.setTimeout(() => scrollToItem(firstOpenId), 50);
@@ -1284,6 +1306,8 @@ export default function App() {
 
   const handleJumpToItem = useCallback(
     (itemId: string) => {
+      setEditingItem(null);
+      setMarkingNpItem(null);
       if (window.innerWidth < 860) setMobileRailOpen(true);
       setExpandedItem(itemId);
       setCurrentItem(itemId);
@@ -1528,6 +1552,8 @@ export default function App() {
     async (blockId: string, on: boolean) => {
       const curVisit = visitRef.current;
       if (!curVisit) return;
+      setEditingItem(null);
+      setMarkingNpItem(null);
       const st = await api.setScope(curVisit.id, blockId, on);
       applyVisitState(st, false);
     },
@@ -1791,6 +1817,7 @@ export default function App() {
         onOpenLightbox={(src, photoName = "") =>
           setLightbox({ open: true, src, photoName })
         }
+        onError={(msg) => showCoach({ coach: msg, quality: { usable: false } })}
       />
 
       <PhotosDialog

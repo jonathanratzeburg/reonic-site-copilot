@@ -46,6 +46,22 @@ export function LightboxDialog({
   const boxes = photo?.boxes || [];
   const specs = photo?.specs || [];
 
+  // Sort ascending by severity so red high-risk boxes render on top; stagger overlapping top-left tags downward
+  const lvlRank: Record<string, number> = { info: 0, low: 1, medium: 2, high: 3 };
+  const sortedBoxes = [...boxes].sort(
+    (a, b) => (lvlRank[a.level] ?? 0) - (lvlRank[b.level] ?? 0)
+  );
+  const placedTags: Array<{ y1: number; x1: number }> = [];
+  const tagOffsets = new Array<number>(sortedBoxes.length).fill(0);
+  for (let i = sortedBoxes.length - 1; i >= 0; i--) {
+    const [y1, x1] = sortedBoxes[i].box || [0, 0];
+    const overlaps = placedTags.filter(
+      (p) => Math.abs(p.y1 - y1) < 60 && Math.abs(p.x1 - x1) < 160
+    ).length;
+    tagOffsets[i] = overlaps;
+    placedTags.push({ y1, x1 });
+  }
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -133,11 +149,12 @@ export function LightboxDialog({
                 hideBoxes && "hidden-boxes hidden"
               )}
             >
-              {boxes.map((b, i) => {
+              {sortedBoxes.map((b, i) => {
                 const [y1, x1, y2, x2] = b.box || [0, 0, 0, 0];
                 const lvl = ["high", "medium", "low", "info"].includes(b.level)
                   ? b.level
                   : "info";
+                const tagOffset = tagOffsets[i] || 0;
                 return (
                   <div
                     key={i}
@@ -150,15 +167,16 @@ export function LightboxDialog({
                     className={cn(
                       "lb-box absolute rounded-md border-2 shadow-[0_0_0_1px_rgba(0,0,0,0.35)]",
                       lvl === "high"
-                        ? "high border-[#ef4444] bg-[#ef4444]/16"
+                        ? "high z-[3] border-[#ef4444] bg-[#ef4444]/16"
                         : lvl === "medium"
-                          ? "medium border-[#f59e0b] bg-[#f59e0b]/16"
-                          : "border-[#22c55e] bg-[#22c55e]/12"
+                          ? "medium z-[2] border-[#f59e0b] bg-[#f59e0b]/16"
+                          : "info z-[1] border-[#22c55e] bg-[#22c55e]/12"
                     )}
                   >
                     <span
+                      style={tagOffset > 0 ? { top: `${tagOffset * 22}px` } : undefined}
                       className={cn(
-                        "absolute -top-[1px] -left-[1px] max-w-[240px] truncate rounded-tl-[4px] rounded-br-[6px] px-1.5 py-0.5 text-[11px] font-medium leading-[1.3] text-white",
+                        "lb-box-tag absolute -top-[1px] -left-[1px] max-w-[240px] truncate rounded-tl-[4px] rounded-br-[6px] px-1.5 py-0.5 text-[11px] font-medium leading-[1.3] text-white",
                         lvl === "high"
                           ? "bg-[#dc2626]"
                           : lvl === "medium"

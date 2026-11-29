@@ -157,7 +157,12 @@ export function ChecklistRail({
   const activeIdx = activeId
     ? ordered.findIndex((x) => x.it.id === activeId)
     : -1;
-  const activeSeg = activeIdx >= 0 ? ordered[activeIdx].seg.title : null;
+  const activeSegId = activeIdx >= 0 ? ordered[activeIdx].seg.id : null;
+  const activeSegTitle = activeIdx >= 0 ? ordered[activeIdx].seg.title : null;
+  const segByItemId = useMemo(
+    () => new Map(ordered.map((x) => [x.it.id, x.seg])),
+    [ordered]
+  );
 
   const openSegs = visit?.segments_open || [];
   const hasFilters = statusFilter !== "all" || searchQuery.trim().length > 0;
@@ -452,10 +457,15 @@ export function ChecklistRail({
           )}
         >
           {openSegs.map((sg) => {
-            const short = String(sg.segment || "").includes(": ")
-              ? sg.segment.split(": ").slice(1).join(": ")
-              : sg.segment;
-            const isAct = activeSeg === sg.segment;
+            const localSeg = sg.first_open_id ? segByItemId.get(sg.first_open_id) : null;
+            const displayTitle = localSeg?.title || sg.segment || "";
+            const short = String(displayTitle).includes(": ")
+              ? String(displayTitle).split(": ").slice(1).join(": ")
+              : displayTitle;
+            const isAct =
+              localSeg && activeSegId
+                ? localSeg.id === activeSegId
+                : Boolean(activeSegTitle && sg.segment === activeSegTitle);
             return (
               <button
                 key={sg.segment}
@@ -518,10 +528,10 @@ export function ChecklistRail({
                 if (f.item_id) onJumpToItem(f.item_id);
               }}
               className={cn(
-                "w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-left text-[12px] leading-[1.35] text-foreground transition-colors hover:border-neutral-400",
+                "kyc-flag-item w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-left text-[12px] leading-[1.35] text-foreground transition-colors hover:border-neutral-400",
                 f.level === "high"
-                  ? "border-l-[3px] border-l-destructive"
-                  : "border-l-[3px] border-l-warning"
+                  ? "high border-l-[3px] border-l-destructive"
+                  : "medium border-l-[3px] border-l-warning"
               )}
             >
               {tr(f.text)}
