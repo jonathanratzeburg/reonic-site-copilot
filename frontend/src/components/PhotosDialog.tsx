@@ -63,6 +63,12 @@ export function PhotosDialog({
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [showInspectorBoxes, setShowInspectorBoxes] = useState(true);
 
+  useEffect(() => {
+    setFilter("all");
+    setSelectedName(null);
+    setShowInspectorBoxes(true);
+  }, [visit?.id]);
+
   const photoSlots = useMemo(
     () => ordered.filter(({ it }) => it.type === "image").map(({ it }) => it),
     [ordered]
@@ -379,77 +385,79 @@ export function PhotosDialog({
                     </div>
                   </div>
 
-                  {/* Annotated Photo Preview */}
-                  <div className="relative aspect-[4/3] bg-neutral-950">
-                    <img
-                      src={api.photoUrl(visit.id, selectedPhoto.name)}
-                      alt={selectedPhoto.name}
-                      onClick={() =>
-                        onOpenLightbox(
-                          api.photoUrl(visit.id, selectedPhoto.name),
-                          selectedPhoto.name
-                        )
-                      }
-                      className="block h-full w-full cursor-zoom-in object-contain"
-                    />
-                    {showInspectorBoxes && (selectedPhoto.boxes || []).length > 0 && (() => {
-                      const lvlRank: Record<string, number> = { info: 0, low: 1, medium: 2, high: 3 };
-                      const sorted = [...selectedPhoto.boxes].sort(
-                        (a, b) => (lvlRank[a.level] ?? 0) - (lvlRank[b.level] ?? 0)
-                      );
-                      const placed: Array<{ y1: number; x1: number }> = [];
-                      const offsets = new Array<number>(sorted.length).fill(0);
-                      for (let i = sorted.length - 1; i >= 0; i--) {
-                        const [y1, x1] = sorted[i].box || [0, 0];
-                        offsets[i] = placed.filter(
-                          (p) => Math.abs(p.y1 - y1) < 60 && Math.abs(p.x1 - x1) < 160
-                        ).length;
-                        placed.push({ y1, x1 });
-                      }
-                      return (
-                        <div className="pointer-events-none absolute inset-0 overflow-hidden">
-                          {sorted.map((b, i) => {
-                            const [y1, x1, y2, x2] = b.box || [0, 0, 0, 0];
-                            const lvl = ["high", "medium", "low", "info"].includes(b.level)
-                              ? b.level
-                              : "info";
-                            return (
-                              <div
-                                key={i}
-                                style={{
-                                  top: `${(Number(y1) / 10).toFixed(1)}%`,
-                                  left: `${(Number(x1) / 10).toFixed(1)}%`,
-                                  height: `${(Math.max(15, Number(y2) - Number(y1)) / 10).toFixed(1)}%`,
-                                  width: `${(Math.max(15, Number(x2) - Number(x1)) / 10).toFixed(1)}%`,
-                                }}
-                                className={cn(
-                                  "absolute rounded border-2",
-                                  lvl === "high"
-                                    ? "z-[3] border-[#ef4444] bg-[#ef4444]/15"
-                                    : lvl === "medium"
-                                      ? "z-[2] border-[#f59e0b] bg-[#f59e0b]/15"
-                                      : "z-[1] border-[#22c55e] bg-[#22c55e]/12"
-                                )}
-                              >
-                                <span
-                                  style={offsets[i] > 0 ? { top: `${offsets[i] * 20}px` } : undefined}
+                  {/* Annotated Photo Preview (bounded stage + tight image wrapper so boxes align for portrait & landscape) */}
+                  <div className="flex h-[260px] shrink-0 items-center justify-center bg-neutral-950 p-2">
+                    <div className="relative inline-block max-h-full max-w-full leading-none">
+                      <img
+                        src={api.photoUrl(visit.id, selectedPhoto.name)}
+                        alt={selectedPhoto.name}
+                        onClick={() =>
+                          onOpenLightbox(
+                            api.photoUrl(visit.id, selectedPhoto.name),
+                            selectedPhoto.name
+                          )
+                        }
+                        className="block max-h-[244px] max-w-full w-auto h-auto cursor-zoom-in rounded-sm object-contain"
+                      />
+                      {showInspectorBoxes && (selectedPhoto.boxes || []).length > 0 && (() => {
+                        const lvlRank: Record<string, number> = { info: 0, low: 1, medium: 2, high: 3 };
+                        const sorted = [...selectedPhoto.boxes].sort(
+                          (a, b) => (lvlRank[a.level] ?? 0) - (lvlRank[b.level] ?? 0)
+                        );
+                        const placed: Array<{ y1: number; x1: number }> = [];
+                        const offsets = new Array<number>(sorted.length).fill(0);
+                        for (let i = sorted.length - 1; i >= 0; i--) {
+                          const [y1, x1] = sorted[i].box || [0, 0];
+                          offsets[i] = placed.filter(
+                            (p) => Math.abs(p.y1 - y1) < 60 && Math.abs(p.x1 - x1) < 160
+                          ).length;
+                          placed.push({ y1, x1 });
+                        }
+                        return (
+                          <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm">
+                            {sorted.map((b, i) => {
+                              const [y1, x1, y2, x2] = b.box || [0, 0, 0, 0];
+                              const lvl = ["high", "medium", "low", "info"].includes(b.level)
+                                ? b.level
+                                : "info";
+                              return (
+                                <div
+                                  key={i}
+                                  style={{
+                                    top: `${(Number(y1) / 10).toFixed(1)}%`,
+                                    left: `${(Number(x1) / 10).toFixed(1)}%`,
+                                    height: `${(Math.max(15, Number(y2) - Number(y1)) / 10).toFixed(1)}%`,
+                                    width: `${(Math.max(15, Number(x2) - Number(x1)) / 10).toFixed(1)}%`,
+                                  }}
                                   className={cn(
-                                    "absolute -top-[1px] -left-[1px] max-w-[180px] truncate rounded-br px-1.5 py-0.5 text-[10px] font-medium text-white",
+                                    "absolute rounded border-2",
                                     lvl === "high"
-                                      ? "bg-[#dc2626]"
+                                      ? "z-[3] border-[#ef4444] bg-[#ef4444]/15"
                                       : lvl === "medium"
-                                        ? "bg-[#d97706]"
-                                        : "bg-neutral-950/85"
+                                        ? "z-[2] border-[#f59e0b] bg-[#f59e0b]/15"
+                                        : "z-[1] border-[#22c55e] bg-[#22c55e]/12"
                                   )}
                                 >
-                                  {tr(b.label)}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      );
-                    })()}
+                                  <span
+                                    style={offsets[i] > 0 ? { top: `${offsets[i] * 20}px` } : undefined}
+                                    className={cn(
+                                      "absolute -top-[1px] -left-[1px] max-w-[180px] truncate rounded-br px-1.5 py-0.5 text-[10px] font-medium text-white",
+                                      lvl === "high"
+                                        ? "bg-[#dc2626]"
+                                        : lvl === "medium"
+                                          ? "bg-[#d97706]"
+                                          : "bg-neutral-950/85"
+                                    )}
+                                  >
+                                    {tr(b.label)}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
+                    </div>
                   </div>
 
                   {/* Metadata & Callout List */}
@@ -505,20 +513,35 @@ export function PhotosDialog({
                   <EmptyMedia variant="icon">
                     <ImageIcon className="h-5 w-5" />
                   </EmptyMedia>
-                  <EmptyTitle>{t(lang, "noPhotosTitle")}</EmptyTitle>
-                  <EmptyDescription>{t(lang, "noPhotosDesc")}</EmptyDescription>
+                  <EmptyTitle>
+                    {photos.length === 0 ? t(lang, "noPhotosTitle") : t(lang, "noMatches")}
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    {photos.length === 0 ? t(lang, "noPhotosDesc") : t(lang, "noMatchesDesc")}
+                  </EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={onAddPhotos}
-                    className="gap-1.5"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    {t(lang, "uploadPhotos")}
-                  </Button>
+                  {photos.length === 0 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={onAddPhotos}
+                      className="gap-1.5"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {t(lang, "uploadPhotos")}
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setFilter("all")}
+                    >
+                      {t(lang, "clearFilters")}
+                    </Button>
+                  )}
                 </EmptyContent>
               </Empty>
             </div>

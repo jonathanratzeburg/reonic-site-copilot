@@ -56,6 +56,7 @@ export function CommandPalette({
   onToggleCall,
 }: CommandPaletteProps) {
   const openSegs = visit?.segments_open || [];
+  const segByItemId = new Map(ordered.map((o) => [o.it.id, o.seg.title]));
 
   const run = (fn: () => void) => {
     onOpenChange(false);
@@ -118,18 +119,23 @@ export function CommandPalette({
           <>
             <CommandSeparator />
             <CommandGroup heading={t(lang, "rooms")}>
-              {openSegs.map((sg) => (
-                <CommandItem
-                  key={sg.segment}
-                  onSelect={() => run(() => onSelectRoom(sg.segment, sg.first_open_id))}
-                >
-                  <Layers className="h-4 w-4 text-muted-foreground" />
-                  <span>{sg.segment}</span>
-                  <span className="ml-auto font-mono text-xs text-muted-foreground">
-                    {sg.open}
-                  </span>
-                </CommandItem>
-              ))}
+              {openSegs.map((sg) => {
+                const displayTitle =
+                  (sg.first_open_id ? segByItemId.get(sg.first_open_id) : null) || sg.segment;
+                return (
+                  <CommandItem
+                    key={sg.segment}
+                    value={`${displayTitle} ${sg.segment}`}
+                    onSelect={() => run(() => onSelectRoom(sg.segment, sg.first_open_id))}
+                  >
+                    <Layers className="h-4 w-4 text-muted-foreground" />
+                    <span>{displayTitle}</span>
+                    <span className="ml-auto font-mono text-xs text-muted-foreground">
+                      {sg.open}
+                    </span>
+                  </CommandItem>
+                );
+              })}
             </CommandGroup>
           </>
         )}

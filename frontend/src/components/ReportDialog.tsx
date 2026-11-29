@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -117,7 +117,7 @@ export function ReportDialog({
 }: ReportDialogProps) {
   const [activeTab, setActiveTab] = useState<"answers" | "flags" | "payload">("answers");
   const [tableQuery, setTableQuery] = useState("");
-  const [tableFilter, setTableFilter] = useState<"all" | "open" | "conflict" | "filled">("all");
+  const [tableFilter, setTableFilter] = useState<"all" | "open" | "conflict" | "review" | "filled">("all");
   const [followupLoading, setFollowupLoading] = useState(false);
   const [followupText, setFollowupText] = useState<string | null>(null);
   const [followupCopied, setFollowupCopied] = useState(false);
@@ -131,6 +131,22 @@ export function ReportDialog({
     error?: boolean;
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Clear visit-specific generated outputs whenever the visit, its version, or language changes
+  useEffect(() => {
+    setFollowupText(null);
+    setFollowupCopied(false);
+    setPushResult(null);
+  }, [visit?.id, visit?.version, lang]);
+
+  // Reset tab & table filters when switching visits or closing the report
+  useEffect(() => {
+    if (!open) {
+      setActiveTab("answers");
+      setTableQuery("");
+      setTableFilter("all");
+    }
+  }, [open, visit?.id]);
 
   const itemLookup = useMemo(() => {
     const map = new Map<string, SchemaItem>();
@@ -161,7 +177,9 @@ export function ReportDialog({
           .filter(({ it, r }) => {
             if (tableFilter === "open" && ["filled", "not possible"].includes(r.status))
               return false;
-            if (tableFilter === "conflict" && r.status !== "conflict" && r.status !== "needs human")
+            if (tableFilter === "conflict" && r.status !== "conflict")
+              return false;
+            if (tableFilter === "review" && r.status !== "needs human")
               return false;
             if (tableFilter === "filled" && !["filled", "not possible"].includes(r.status))
               return false;
@@ -366,7 +384,7 @@ export function ReportDialog({
                         onOpenChange(false);
                         onJumpToItem(b.item_id);
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-[12px] font-medium text-foreground shadow-xs transition-colors hover:border-primary"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-left text-[12px] font-medium text-foreground shadow-xs transition-colors hover:border-primary"
                     >
                       <span>
                         {cleanLabel(itemLookup.get(b.item_id)?.label || b.label)}
@@ -542,7 +560,11 @@ export function ReportDialog({
                       )}
                     </InputGroup>
 
-                    {(["all", "open", "conflict", "filled"] as const).map((f) => (
+                    {(
+                      counts["needs human"] > 0
+                        ? (["all", "open", "conflict", "review", "filled"] as const)
+                        : (["all", "open", "conflict", "filled"] as const)
+                    ).map((f) => (
                       <button
                         key={f}
                         type="button"
@@ -560,7 +582,9 @@ export function ReportDialog({
                             ? t(lang, "openFilter")
                             : f === "conflict"
                               ? t(lang, "conflicts")
-                              : t(lang, "filled")}
+                              : f === "review"
+                                ? t(lang, "needsReview")
+                                : t(lang, "filled")}
                       </button>
                     ))}
                   </div>
@@ -588,10 +612,37 @@ export function ReportDialog({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {sections.map((sec) => (
-                        <>
+                      {sections.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={4} className="py-10 text-center">
+                            <div className="flex flex-col items-center gap-2">
+                              <span className="text-[13px] font-medium text-foreground">
+                                {t(lang, "noMatches")}
+                              </span>
+                              <span className="text-[12px] text-muted-foreground">
+                                {t(lang, "noMatchesDesc")}
+                              </span>
+                              {(tableQuery || tableFilter !== "all") && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setTableQuery("");
+                                    setTableFilter("all");
+                                  }}
+                                  className="mt-1 h-7 text-xs"
+                                >
+                                  {t(lang, "clearFilters")}
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        sections.map((sec) => (
+                        <Fragment key={sec.segId}>
                           <TableRow
-                            key={`seg-${sec.segId}`}
                             className="bg-canvas/70 hover:bg-canvas/70"
                           >
                             <TableCell
@@ -753,8 +804,9 @@ export function ReportDialog({
                               </TableRow>
                             );
                           })}
-                        </>
-                      ))}
+                        </Fragment>
+                      ))
+                      )}
                     </TableBody>
                   </Table>
                 </div>

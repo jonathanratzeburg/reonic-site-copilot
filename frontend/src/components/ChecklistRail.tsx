@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import {
   AlertTriangle,
   ChevronDown,
@@ -52,6 +52,7 @@ interface ChecklistRailProps {
   editingItem: string | null;
   markingNpItem: string | null;
   justDoneIds: Set<string>;
+  filterResetNonce?: number;
   mobileOpen: boolean;
   onToggleMobileOpen: () => void;
   onOpenVisits: () => void;
@@ -90,6 +91,7 @@ export function ChecklistRail({
   editingItem,
   markingNpItem,
   justDoneIds,
+  filterResetNonce = 0,
   mobileOpen,
   onToggleMobileOpen,
   onOpenVisits,
@@ -116,6 +118,12 @@ export function ChecklistRail({
   const [flagsOpen, setFlagsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<RailFilter>("all");
+
+  useEffect(() => {
+    setSearchQuery("");
+    setStatusFilter("all");
+    setFlagsOpen(false);
+  }, [visit?.id, filterResetNonce]);
 
   const doneCount = useMemo(
     () =>
