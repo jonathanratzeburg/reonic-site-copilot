@@ -878,3 +878,255 @@ def test_browser_e2e_react_spa_regressions(live_server):
             assert console_errors == [], f"Unexpected console errors: {console_errors}"
         finally:
             browser.close()
+
+
+def test_browser_e2e_forensic_regressions(live_server):
+    """Covers forensic E2E audit fixes: mobile camera-blocked coach vs camPrompt separation,
+    NewVisitDialog incremental photo pick + Start empty reset, ChecklistStep checkbox edit surviving
+    background poll, SignatureDialog exact canvas sizing during zoom-in-95, PhotosDialog delete notice
+    surviving pollVisit, TranscriptDialog empty filter Clear button + reset on close, CommandPalette
+    closing underlying modals, Meta+M guard, 1440/1280/1024px 5-language TopBar non-clipping,
+    human evidence translation, visit switch ending active live call, mobile ReportDialog signature &
+    evidence visibility, and desktop @media print on-page alignment + clipped portrait thumbnails."""
+    base, tmp = live_server
+    meter_jpg = tmp / "meter_f.jpg"
+    portrait_jpg = tmp / "portrait_f.jpg"
+    extra_jpg = tmp / "extra_f.jpg"
+    meter_jpg.write_bytes(_jpeg(w=320, h=240, color=(140, 95, 55)))
+    portrait_jpg.write_bytes(_jpeg(w=240, h=480, color=(70, 110, 150)))
+    extra_jpg.write_bytes(_jpeg(w=320, h=240, color=(60, 140, 95)))
+
+    with playwright_sync.sync_playwright() as pw:
+        # 1. Mobile 390px camera-blocked: #coach warning must NOT overlap #camPrompt or #rail
+        b_denied = _launch_browser(pw, fake_media=False)
+        try:
+            p0 = b_denied.new_page(viewport={"width": 390, "height": 844})
+            p0.goto(base, wait_until="networkidle")
+            p0.wait_for_selector("#camPrompt")
+            p0.click("#btnCall")
+            p0.wait_for_selector("#coach.show.bad", timeout=5000)
+            ov = p0.evaluate("""() => {
+                const r = (id) => document.getElementById(id)?.getBoundingClientRect();
+                const rail = r('rail'), cam = r('camPrompt'), coach = r('coach');
+                const overlap = (a, b) => a && b && !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+                return { coachOverlapsCam: overlap(coach, cam), coachOverlapsRail: overlap(coach, rail) };
+            }""")
+            assert not ov["coachOverlapsCam"] and not ov["coachOverlapsRail"], f"Mobile coach overlapped HUD: {ov}"
+        finally:
+            b_denied.close()
+
+        # 2. Full Desktop / Laptop / Tablet / Mobile forensic regression verification
+        browser = _launch_browser(pw, fake_media=True)
+        try:
+            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, permissions=["camera", "microphone"])
+            page = ctx.new_page()
+            page_errors = []
+            console_errors = []
+            page.on("pageerror", lambda e: page_errors.append(str(e)))
+            page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+            page.add_init_script("""
+                const origCaps = MediaStreamTrack.prototype.getCapabilities;
+                MediaStreamTrack.prototype.getCapabilities = function() {
+                    const c = origCaps ? origCaps.call(this) : {};
+                    return this.kind === 'video' ? { ...c, torch: true } : c;
+                };
+                const origEnum = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
+                navigator.mediaDevices.enumerateDevices = async function() {
+                    const list = await origEnum();
+                    if (list.filter(d => d.kind === 'videoinput').length < 2) {
+                        return [...list, { deviceId: 'fake-cam-2', kind: 'videoinput', label: 'Back', groupId: 'g2', toJSON() { return this; } }];
+                    }
+                    return list;
+                };
+            """)
+
+            ws_conns = []
+            page.route("**/api/frames/**", lambda route: route.fulfill(status=200, content_type="application/json", body='{"ok":true}'))
+            page.route_web_socket("**/ws/call", lambda ws: ws_conns.append(ws))
+
+            page.goto(base, wait_until="networkidle")
+            page.wait_for_selector(".step")
+            page.wait_for_function("() => document.getElementById('camPrompt').classList.contains('hidden')")
+
+            # NewVisitDialog: incremental photo pick appends & Start Empty clears draft
+            page.click("#btnMenu")
+            page.click("#btnNew")
+            page.wait_for_selector("#newModal.open")
+            page.fill("#newVisitTitle", "Temporary Draft")
+            page.set_input_files("#photoInput", [str(meter_jpg)])
+            page.set_input_files("#photoInput", [str(portrait_jpg)])
+            assert "2 photo" in (page.locator("#photoCount").text_content() or "")
+            page.click("#btnEmpty")
+            page.wait_for_function("() => !document.getElementById('newModal')?.classList.contains('open')")
+            page.click("#btnMenu")
+            page.click("#btnNew")
+            page.wait_for_selector("#newModal.open")
+            assert page.locator("#newVisitTitle").input_value() == ""
+
+            # Create visit with landscape meter + portrait roof + extra photo + transcript
+            page.fill("#newVisitTitle", "Forensic Visit")
+            page.set_input_files("#photoInput", [str(meter_jpg), str(portrait_jpg), str(extra_jpg)])
+            page.fill("#transcriptInput", "\n".join([
+                "Consultant: Which products?",
+                "Homeowner: We want solar panels and a heat pump.",
+                "Consultant: Meter cabinet?",
+                "Homeowner: No replacement needed.",
+                "Consultant: Distance to neighbour?",
+                "Homeowner: Less than 3 meters from the fence.",
+            ]))
+            page.click("#btnAnalyze")
+            page.wait_for_function("() => !document.getElementById('newModal')?.classList.contains('open')")
+            vid1 = page.evaluate("() => localStorage.getItem('visitId')")
+            _wait_batch_done(page, vid1)
+            page.wait_for_selector('.step[data-id="meter_cabinet_replacement"].st-conflict', timeout=6000)
+
+            # ChecklistStep checkbox inline editor survives background visit poll
+            page.locator('.step[data-id="interested_products"] .step-main').click()
+            page.locator('.step[data-id="interested_products"] [data-edit="interested_products"]').click()
+            page.locator('.step[data-id="interested_products"] input[value="battery"]').check()
+            httpx.post(f"{base}/api/visits/{vid1}/items/roof_type", json={"value": "gable"})
+            page.wait_for_timeout(1250)
+            assert page.locator('.step[data-id="interested_products"] input[value="battery"]').is_checked()
+            page.locator('.step[data-id="interested_products"] [data-cancel-edit="1"]').click()
+
+            # SignatureDialog: canvas CSS width/height matches wrap.clientWidth/Height (no zoom-in-95 drift)
+            page.locator('.step[data-id="customer_signature"]').scroll_into_view_if_needed()
+            page.locator('.step[data-id="customer_signature"] [data-sign="customer_signature"]').click()
+            page.wait_for_selector("#signatureModal.open")
+            page.wait_for_timeout(250)
+            sig_m = page.evaluate("""() => {
+                const c = document.getElementById('sigCanvas');
+                const w = document.getElementById('sigPadWrap');
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                return { cw: Math.round(c.width / dpr), ch: Math.round(c.height / dpr), ww: w.clientWidth, wh: w.clientHeight };
+            }""")
+            assert abs(sig_m["cw"] - sig_m["ww"]) <= 2 and abs(sig_m["ch"] - sig_m["wh"]) <= 2, sig_m
+            page.fill("#sigSignerInput", "Maria Weber")
+            sbox = page.locator("#sigCanvas").bounding_box()
+            page.mouse.move(sbox["x"] + 30, sbox["y"] + 90)
+            page.mouse.down()
+            page.mouse.move(sbox["x"] + 220, sbox["y"] + 60, steps=5)
+            page.mouse.up()
+            page.click("#btnSigSave")
+            page.wait_for_function("() => !document.getElementById('signatureModal')?.classList.contains('open')")
+
+            # PhotosDialog: 'Photo deleted' notice survives 950ms pollVisit
+            page.click('nav[aria-label="Workspace views"] button:has-text("Photos")')
+            page.wait_for_selector("#photosModal.open")
+            page.click('#gallery [data-photo-del="extra_f.jpg"]')
+            page.wait_for_selector("#photosNotice:not([hidden])", timeout=3000)
+            page.wait_for_timeout(1200)
+            assert not page.locator("#photosNotice").is_hidden()
+            page.click('#photosModal [data-close="photosModal"]')
+
+            # TranscriptDialog: empty filter has Clear filters button & resets on close/reopen
+            page.click('nav[aria-label="Workspace views"] button:has-text("Conversation")')
+            page.wait_for_selector("#transcriptModal.open")
+            page.locator('#transcriptModal button:has-text("Live")').click()
+            assert page.locator('#transcriptModal button:has-text("Clear filters")').is_visible()
+            page.click('#transcriptModal [data-close="transcriptModal"]')
+            page.click('nav[aria-label="Workspace views"] button:has-text("Conversation")')
+            page.wait_for_selector("#transcriptModal.open")
+            assert page.locator("#segments > div").count() > 0
+            page.click('#transcriptModal [data-close="transcriptModal"]')
+
+            # CommandPalette jump closes underlying ReportDialog
+            page.click('nav[aria-label="Workspace views"] button:has-text("Report")')
+            page.wait_for_selector("#reportModal.open")
+            page.keyboard.press("Control+k")
+            page.wait_for_selector('[data-slot="command-input"]', timeout=3000)
+            page.fill('[data-slot="command-input"]', "Roof shape")
+            page.keyboard.press("Enter")
+            page.wait_for_selector('.step[data-id="roof_type"].expanded', timeout=3000)
+            assert page.locator("#reportModal.open").count() == 0
+
+            # Live call: Meta+M does NOT mute; 1440/1280/1024px TopBar across all 5 langs has zero clipping; human evidence translates
+            page.click("#btnCall")
+            page.wait_for_function("() => document.body.classList.contains('incall')", timeout=5000)
+            page.keyboard.press("Meta+m")
+            assert "Muted" not in (page.locator("#statusText").text_content() or "")
+            page.click("#btnMute")
+
+            for vw, vh in ((1440, 900), (1280, 800), (1024, 768)):
+                page.set_viewport_size({"width": vw, "height": vh})
+                for code in ("en", "es", "de", "fr", "pt"):
+                    page.select_option("#langSelect", code)
+                    page.wait_for_timeout(120)
+                    geom = page.evaluate("""() => {
+                        const rail = document.getElementById('rail').getBoundingClientRect();
+                        const brand = document.querySelector('.kyc-brand-pill').getBoundingClientRect();
+                        const status = document.getElementById('statusText');
+                        const nav = document.querySelector('nav[aria-label="Workspace views"]');
+                        const navR = nav && getComputedStyle(nav).display !== 'none' ? nav.getBoundingClientRect() : null;
+                        const right = document.querySelector('.kyc-top-right').getBoundingClientRect();
+                        return {
+                            statusUnclipped: status.scrollWidth <= status.clientWidth + 2,
+                            brandClearsNav: !navR || brand.right <= navR.left + 1,
+                            navClearsRight: !navR || navR.right <= right.left + 1,
+                            brandClearsRight: brand.right <= right.left + 1,
+                            rightClearsRail: right.right <= rail.left + 1,
+                        };
+                    }""")
+                    assert all(geom.values()), f"TopBar {vw}x{vh} lang={code} failed: {geom}"
+
+            # Human evidence note ("Corrected by user") translates dynamically in non-English language
+            page.select_option("#langSelect", "de")
+            page.wait_for_function(
+                "() => document.querySelector('.step[data-id=\"roof_type\"] .step-detail')?.textContent?.includes('(German)')",
+                timeout=6000,
+            )
+            page.select_option("#langSelect", "en")
+            page.set_viewport_size({"width": 1440, "height": 900})
+
+            # Switching/creating a visit ends active live call cleanly
+            page.click("#btnMenu")
+            page.click("#mVisits")
+            page.wait_for_selector("#visitsModal.open")
+            page.click("#btnNewEmptyFromVisits")
+            page.wait_for_function("() => !document.body.classList.contains('incall')", timeout=5000)
+
+            # Switch back to vid1 for mobile ReportDialog & desktop @media print checks
+            page.click("#btnMenu")
+            page.click("#mVisits")
+            page.wait_for_selector(f'#visitsList [data-open-visit="{vid1}"]')
+            page.click(f'#visitsList [data-open-visit="{vid1}"]')
+            page.wait_for_function("(id) => localStorage.getItem('visitId') === id", arg=vid1)
+
+            # Mobile 390px ReportDialog shows visible customer signature PNG & evidence
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.click("#btnMenu")
+            page.click("#btnReport")
+            page.wait_for_selector("#reportModal.open")
+            sig_vis = page.evaluate("""() => {
+                const imgs = [...document.querySelectorAll('#reportCard .r-sig-img')];
+                return imgs.filter(el => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0).length;
+            }""")
+            assert sig_vis == 1, f"Expected 1 visible signature PNG on mobile report, got {sig_vis}"
+            page.click("#rClose")
+
+            # Desktop @media print renders full report on-page (0,0) with clipped 34px portrait thumbnails
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.click('nav[aria-label="Workspace views"] button:has-text("Report")')
+            page.wait_for_selector("#reportModal.open")
+            page.emulate_media(media="print")
+            page.wait_for_timeout(150)
+            p_geom = page.evaluate("""() => {
+                const r = document.getElementById('reportCard').getBoundingClientRect();
+                const portraitThumb = [...document.querySelectorAll('#reportCard img')].find(i => i.alt === 'portrait_f.jpg');
+                return {
+                    left: Math.round(r.left),
+                    top: Math.round(r.top),
+                    height: Math.round(r.height),
+                    thumbOverflow: portraitThumb ? getComputedStyle(portraitThumb).overflow : null,
+                    thumbH: portraitThumb ? Math.round(portraitThumb.getBoundingClientRect().height) : null,
+                };
+            }""")
+            assert p_geom["left"] >= 0 and p_geom["top"] >= 0 and p_geom["height"] > 600, p_geom
+            assert p_geom["thumbOverflow"] != "visible" and p_geom["thumbH"] <= 36, p_geom
+            page.emulate_media(media="screen")
+            page.click("#rClose")
+
+            assert page_errors == [], f"Unexpected page errors: {page_errors}"
+            assert console_errors == [], f"Unexpected console errors: {console_errors}"
+        finally:
+            browser.close()

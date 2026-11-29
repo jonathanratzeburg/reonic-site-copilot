@@ -1624,3 +1624,186 @@ def test_add_photos_without_slot_persists_immediately_and_bumps_version(client, 
     assert reloaded is not None and "access.jpg" in reloaded.photos
     gate.set()
     disk_store.close()
+
+
+# ── 11. Forensic E2E regressions: delete race, concurrent photos, live override/extract, EXIF ──
+
+
+def test_delete_visit_during_active_batch_does_not_resurrect_in_sqlite(client, tmp_path, monkeypatch):
+    """Deleting a visit while background batch/photo analysis is still in-flight must never resurrect it."""
+    from copilot import store
+
+    db_path = tmp_path / "delete_race.db"
+    disk_store = store.VisitStore(db_path)
+    monkeypatch.setattr(main, "STORE", disk_store)
+    main.VISITS.clear()
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def gated_backend(model, system, parts):
+        started.set()
+        await release.wait()
+        return await _default_fake_backend(model, system, parts)
+
+    gemini.set_backend(gated_backend)
+    try:
+        r = client.post(
+            "/api/visits",
+            files=[("photos", ("roof.jpg", _jpeg(), "image/jpeg"))],
+            data={"title": "Delete Me", "transcript": TRANSCRIPT_TEXT},
+        )
+        assert r.status_code == 200
+        vid = r.json()["id"]
+        v_obj = main.VISITS[vid]
+
+        # Delete while batch task is running
+        assert client.delete(f"/api/visits/{vid}").status_code == 200
+        assert v_obj.deleted is True
+        release.set()
+        time.sleep(0.15)
+
+        # Even if fuse() is invoked directly on the stale reference, SQLite stays clean
+        engine.fuse(v_obj)
+        assert disk_store.load(vid) is None
+        assert client.get(f"/api/visits/{vid}").status_code == 404
+    finally:
+        release.set()
+        disk_store.close()
+
+
+def test_concurrent_photo_uploads_do_not_finish_progress_early(client):
+    """Two overlapping POST /photos uploads keep progress.stage == 'photos' until BOTH complete."""
+    gate1 = asyncio.Event()
+    gate2 = asyncio.Event()
+
+    async def staggered_backend(model, system, parts):
+        names = [p for p in parts if isinstance(p, str) and p.startswith("Photo file name:")]
+        fn = names[0] if names else ""
+        if "first.jpg" in fn:
+            await gate1.wait()
+        elif "second.jpg" in fn:
+            await gate2.wait()
+        return await _default_fake_backend(model, system, parts)
+
+    gemini.set_backend(staggered_backend)
+    try:
+        vid = client.post("/api/visits/empty").json()["id"]
+        r1 = client.post(f"/api/visits/{vid}/photos", files=[("photos", ("first.jpg", _jpeg(), "image/jpeg"))])
+        r2 = client.post(f"/api/visits/{vid}/photos", files=[("photos", ("second.jpg", _jpeg(), "image/jpeg"))])
+        assert r1.status_code == 200 and r2.status_code == 200
+
+        st_mid = client.get(f"/api/visits/{vid}").json()
+        assert st_mid["progress"]["stage"] == "photos"
+        assert st_mid["progress"]["total"] == 2
+
+        # Complete upload #1 while upload #2 is still blocked -> stage MUST stay "photos"!
+        gate1.set()
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            st = client.get(f"/api/visits/{vid}").json()
+            if st["progress"]["done"] >= 1:
+                assert st["progress"]["stage"] == "photos"
+                break
+            time.sleep(0.03)
+        else:
+            raise AssertionError("First upload did not increment done")
+
+        # Complete upload #2 -> stage now transitions to "done"
+        gate2.set()
+        st_end = _wait_batch_done(client, vid, timeout=5.0)
+        assert st_end["progress"]["done"] == 2 and st_end["progress"]["total"] == 2
+    finally:
+        gate1.set()
+        gate2.set()
+
+
+def test_live_record_answer_and_mark_not_possible_override_and_signature_guard(client):
+    """Verbal live tool updates replace earlier manual overrides, and mark_not_possible rejects signatures."""
+    v = main._new_visit()
+    engine.correct(v, "roof_type", "gable")
+    assert v.result["items"]["roof_type"]["value"] == "gable"
+
+    v.segments.extend([
+        {"idx": 0, "speaker": "On site", "text": "Actually looking outside it is a hip roof", "source": "live"},
+        {"idx": 1, "speaker": "On site", "text": "Sorry we cannot check the roof today because of heavy snow", "source": "live"},
+        {"idx": 2, "speaker": "On site", "text": "The homeowner left before signing", "source": "live"},
+    ])
+    lv = main.Live(sid="live-override-test", visit=v, lang="en")
+
+    # 1. Verbal record_answer replaces earlier manual override ("gable" -> "hip")
+    out = _tool(lv, "record_answer", item_id="roof_type", value="hip", quote="it is a hip roof")
+    assert out["recorded"] is True and out["value"] == "hip"
+    assert v.result["items"]["roof_type"]["value"] == "hip"
+
+    # 2. Verbal mark_not_possible replaces manual override on roof_condition
+    engine.correct(v, "roof_condition", "good")
+    out_np = _tool(lv, "mark_not_possible", item_id="roof_condition", reason="Heavy snow on roof",
+                   quote="cannot check the roof today because of heavy snow")
+    assert out_np["recorded"] is True
+    assert v.result["items"]["roof_condition"]["status"] == "not possible"
+
+    # 3. Verbal mark_not_possible MUST reject signature items
+    out_sig = _tool(lv, "mark_not_possible", item_id="customer_signature", reason="Homeowner left",
+                    quote="homeowner left before signing")
+    assert out_sig["recorded"] is False
+    assert "signature" in out_sig["reason"].lower()
+    assert v.result["items"]["customer_signature"]["status"] == "needs human"
+
+
+def test_schedule_live_extract_queues_pending_pass_when_busy(client):
+    """If post-call fast=False extract is requested while mid-call fast=True extract is running,
+    a follow-up pass runs automatically so later segments are never lost."""
+    v = main._new_visit()
+    v.segments.append({"idx": 0, "speaker": "On site", "text": "We have a flat roof.", "source": "live"})
+    lv = main.Live(sid="live-extract-queue", visit=v, lang="en")
+
+    async def scenario():
+        gate = asyncio.Event()
+        calls: list[str] = []
+
+        async def staged_backend(model, system, parts):
+            calls.append(model)
+            if len(calls) == 1:
+                await gate.wait()
+                return json.dumps({
+                    "answers": [{"item_id": "roof_type", "value": "flat", "segment": 0, "quote": "a flat roof"}],
+                    "risks": [],
+                })
+            return json.dumps({
+                "answers": [{"item_id": "roof_tile_type", "value": "metal", "segment": 1, "quote": "metal sheets"}],
+                "risks": [],
+            })
+
+        gemini.set_backend(staged_backend)
+        main._schedule_live_extract(lv, fast=True)
+        await asyncio.sleep(0.02)
+        assert lv.extract_busy is True
+
+        # New segment arrives and call ends (fast=False) while pass #1 is still running
+        v.segments.append({"idx": 1, "speaker": "On site", "text": "And metal sheets on top.", "source": "live"})
+        main._schedule_live_extract(lv, fast=False)
+        assert lv.extract_pending is True and lv.extract_pending_fast is False
+
+        gate.set()
+        deadline = time.monotonic() + 3.0
+        while (lv.extract_busy or lv.extract_pending or len(calls) < 2) and time.monotonic() < deadline:
+            await asyncio.sleep(0.02)
+        assert len(calls) == 2
+        assert calls[0] == gemini.FAST_MODEL and calls[1] == gemini.MODEL
+        assert v.result["items"]["roof_type"]["value"] == "flat"
+        assert v.result["items"]["roof_tile_type"]["value"] == "metal"
+
+    asyncio.run(scenario())
+
+
+def test_prepare_image_honors_exif_orientation():
+    """EXIF-rotated phone JPEGs (Orientation=6, 90° CW) are transposed before stripping EXIF."""
+    img = Image.new("RGB", (400, 200), (120, 140, 160))
+    exif = img.getexif()
+    exif[0x0112] = 6  # Rotate 90° CW -> portrait 200x400
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif.tobytes())
+
+    out = Image.open(io.BytesIO(gemini.prepare_image(buf.getvalue())))
+    assert out.size == (200, 400)

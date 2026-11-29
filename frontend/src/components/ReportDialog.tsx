@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
+  Camera,
   Check,
   CheckCircle2,
   ClipboardCopy,
@@ -131,6 +132,17 @@ export function ReportDialog({
     error?: boolean;
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [isWide, setIsWide] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(min-width: 640px)").matches : true
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 640px)");
+    const onChange = (e: MediaQueryListEvent) => setIsWide(e.matches);
+    setIsWide(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   // Clear visit-specific generated outputs whenever the visit, its version, or language changes
   useEffect(() => {
@@ -375,32 +387,39 @@ export function ReportDialog({
               {/* Clickable Offer Blocker Chips */}
               {rd.blockers.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
-                  {rd.blockers.map((b) => (
-                    <button
-                      key={b.item_id}
-                      type="button"
-                      data-report-jump={b.item_id}
-                      onClick={() => {
-                        onOpenChange(false);
-                        onJumpToItem(b.item_id);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-left text-[12px] font-medium text-foreground shadow-xs transition-colors hover:border-primary"
-                    >
-                      <span>
-                        {cleanLabel(itemLookup.get(b.item_id)?.label || b.label)}
-                      </span>
-                      <span
-                        className={cn(
-                          "text-[10.5px] font-semibold",
-                          b.status === "conflict"
-                            ? "text-danger-fg"
-                            : "text-muted-foreground"
-                        )}
+                  {rd.blockers.map((b) => {
+                    const schemaIt = itemLookup.get(b.item_id);
+                    const isPhotoBlocker = (schemaIt?.type || b.type) === "image";
+                    return (
+                      <button
+                        key={b.item_id}
+                        type="button"
+                        data-report-jump={b.item_id}
+                        onClick={() => {
+                          onOpenChange(false);
+                          onJumpToItem(b.item_id);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-left text-[12px] font-medium text-foreground shadow-xs transition-colors hover:border-primary"
                       >
-                        {statusText(lang, b.status)}
-                      </span>
-                    </button>
-                  ))}
+                        {isPhotoBlocker && (
+                          <Camera className="h-3 w-3 shrink-0 text-muted-foreground" />
+                        )}
+                        <span>
+                          {cleanLabel(schemaIt?.label || b.label)}
+                        </span>
+                        <span
+                          className={cn(
+                            "text-[10.5px] font-semibold",
+                            b.status === "conflict"
+                              ? "text-danger-fg"
+                              : "text-muted-foreground"
+                          )}
+                        >
+                          {statusText(lang, b.status)}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
@@ -600,21 +619,23 @@ export function ReportDialog({
                         <TableHead className="w-[32%] text-[11.5px] font-medium text-muted-foreground">
                           {t(lang, "question")}
                         </TableHead>
-                        <TableHead className="w-[24%] text-[11.5px] font-medium text-muted-foreground">
+                        <TableHead className={cn("text-[11.5px] font-medium text-muted-foreground", isWide ? "w-[24%]" : "w-[44%]")}>
                           {t(lang, "answer")}
                         </TableHead>
-                        <TableHead className="w-[14%] text-[11.5px] font-medium text-muted-foreground">
+                        <TableHead className={cn("text-[11.5px] font-medium text-muted-foreground", isWide ? "w-[14%]" : "w-[24%]")}>
                           {t(lang, "statusCol")}
                         </TableHead>
-                        <TableHead className="hidden w-[30%] text-[11.5px] font-medium text-muted-foreground sm:table-cell">
-                          {t(lang, "evidence")}
-                        </TableHead>
+                        {isWide && (
+                          <TableHead className="w-[30%] text-[11.5px] font-medium text-muted-foreground">
+                            {t(lang, "evidence")}
+                          </TableHead>
+                        )}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {sections.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={4} className="py-10 text-center">
+                          <TableCell colSpan={isWide ? 4 : 3} className="py-10 text-center">
                             <div className="flex flex-col items-center gap-2">
                               <span className="text-[13px] font-medium text-foreground">
                                 {t(lang, "noMatches")}
@@ -646,7 +667,7 @@ export function ReportDialog({
                             className="bg-canvas/70 hover:bg-canvas/70"
                           >
                             <TableCell
-                              colSpan={4}
+                              colSpan={isWide ? 4 : 3}
                               className="py-2 text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground"
                             >
                               {sec.title}
@@ -657,6 +678,73 @@ export function ReportDialog({
                               r.value == null ||
                               r.value === "" ||
                               (Array.isArray(r.value) && r.value.length === 0);
+                            const renderEvidence = () => (
+                              <div className="flex flex-wrap items-start gap-1.5">
+                                {(r.evidence || []).map((e, idx) => {
+                                  if (e.type === "photo" && e.file) {
+                                    const url = api.photoUrl(visit.id, e.file);
+                                    return (
+                                      <img
+                                        key={`rep-p-${idx}`}
+                                        src={url}
+                                        alt={e.file}
+                                        onClick={() => onOpenLightbox(url, e.file)}
+                                        className="h-[34px] w-[46px] cursor-zoom-in rounded-sm border border-border object-cover"
+                                      />
+                                    );
+                                  }
+                                  if (e.type === "signature" && e.item_id) {
+                                    const sigUrl = api.signatureUrl(
+                                      visit.id,
+                                      e.item_id,
+                                      visit.version
+                                    );
+                                    return (
+                                      <div key={`rep-s-${idx}`} className="flex flex-col gap-0.5">
+                                        <img
+                                          src={sigUrl}
+                                          alt="Signature"
+                                          onClick={() => onOpenLightbox(sigUrl)}
+                                          className="r-sig-img h-[42px] max-w-[140px] cursor-zoom-in rounded-sm border border-border bg-white object-contain px-1.5 py-0.5"
+                                        />
+                                        {e.signer && (
+                                          <span className="text-[11px] text-muted-foreground">
+                                            {e.signer}
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  }
+                                  if (e.type === "transcript" && e.quote) {
+                                    return (
+                                      <div
+                                        key={`rep-t-${idx}`}
+                                        className="text-[11.5px] leading-snug text-muted-foreground"
+                                      >
+                                        <span className="font-mono">#{e.segment}</span>{" "}
+                                        “{e.quote}”
+                                        {e.translation && (
+                                          <i className="ml-1 text-foreground/75">
+                                            → {e.translation}
+                                          </i>
+                                        )}
+                                      </div>
+                                    );
+                                  }
+                                  if (e.type === "human") {
+                                    return (
+                                      <div
+                                        key={`rep-h-${idx}`}
+                                        className="text-[11.5px] text-muted-foreground"
+                                      >
+                                        {e.note ? tr(e.note) : t(lang, "confirmed")}
+                                      </div>
+                                    );
+                                  }
+                                  return null;
+                                })}
+                              </div>
+                            );
                             return (
                               <TableRow key={it.id} className="align-top">
                                 <TableCell className="whitespace-normal font-medium text-foreground">
@@ -720,6 +808,9 @@ export function ReportDialog({
                                       {tr(r.note)}
                                     </div>
                                   )}
+                                  {!isWide && (r.evidence || []).length > 0 && (
+                                    <div className="mt-1.5">{renderEvidence()}</div>
+                                  )}
                                 </TableCell>
 
                                 <TableCell>
@@ -734,73 +825,11 @@ export function ReportDialog({
                                   </Badge>
                                 </TableCell>
 
-                                <TableCell className="hidden whitespace-normal sm:table-cell">
-                                  <div className="flex flex-wrap items-start gap-1.5">
-                                    {(r.evidence || []).map((e, idx) => {
-                                      if (e.type === "photo" && e.file) {
-                                        const url = api.photoUrl(visit.id, e.file);
-                                        return (
-                                          <img
-                                            key={`rep-p-${idx}`}
-                                            src={url}
-                                            alt={e.file}
-                                            onClick={() => onOpenLightbox(url, e.file)}
-                                            className="h-[34px] w-[46px] cursor-zoom-in rounded-sm border border-border object-cover"
-                                          />
-                                        );
-                                      }
-                                      if (e.type === "signature" && e.item_id) {
-                                        const sigUrl = api.signatureUrl(
-                                          visit.id,
-                                          e.item_id,
-                                          visit.version
-                                        );
-                                        return (
-                                          <div key={`rep-s-${idx}`} className="flex flex-col gap-0.5">
-                                            <img
-                                              src={sigUrl}
-                                              alt="Signature"
-                                              onClick={() => onOpenLightbox(sigUrl)}
-                                              className="r-sig-img h-[42px] max-w-[140px] cursor-zoom-in rounded-sm border border-border bg-white object-contain px-1.5 py-0.5"
-                                            />
-                                            {e.signer && (
-                                              <span className="text-[11px] text-muted-foreground">
-                                                {e.signer}
-                                              </span>
-                                            )}
-                                          </div>
-                                        );
-                                      }
-                                      if (e.type === "transcript" && e.quote) {
-                                        return (
-                                          <div
-                                            key={`rep-t-${idx}`}
-                                            className="text-[11.5px] leading-snug text-muted-foreground"
-                                          >
-                                            <span className="font-mono">#{e.segment}</span>{" "}
-                                            “{e.quote}”
-                                            {e.translation && (
-                                              <i className="ml-1 text-foreground/75">
-                                                → {e.translation}
-                                              </i>
-                                            )}
-                                          </div>
-                                        );
-                                      }
-                                      if (e.type === "human") {
-                                        return (
-                                          <div
-                                            key={`rep-h-${idx}`}
-                                            className="text-[11.5px] text-muted-foreground"
-                                          >
-                                            {e.note ? tr(e.note) : t(lang, "confirmed")}
-                                          </div>
-                                        );
-                                      }
-                                      return null;
-                                    })}
-                                  </div>
-                                </TableCell>
+                                {isWide && (
+                                  <TableCell className="whitespace-normal">
+                                    {renderEvidence()}
+                                  </TableCell>
+                                )}
                               </TableRow>
                             );
                           })}

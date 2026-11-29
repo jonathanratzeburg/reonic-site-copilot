@@ -46,6 +46,21 @@ export function NewVisitDialog({
     if (open) setError(null);
   }, [open]);
 
+  const mergeFiles = (incoming: File[]) => {
+    setFiles((prev) => {
+      const seen = new Set(prev.map((f) => `${f.name}:${f.size}:${f.lastModified}`));
+      const next = [...prev];
+      for (const f of incoming) {
+        const key = `${f.name}:${f.size}:${f.lastModified}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          next.push(f);
+        }
+      }
+      return next;
+    });
+  };
+
   const reset = () => {
     setTitle("");
     setFiles([]);
@@ -145,10 +160,18 @@ export function NewVisitDialog({
               onDrop={(e) => {
                 e.preventDefault();
                 setDragover(false);
-                const dropped = [...e.dataTransfer.files].filter((f) =>
-                  f.type.startsWith("image/")
-                );
-                if (dropped.length) setFiles(dropped);
+                const allDropped = [...e.dataTransfer.files];
+                const dropped = allDropped.filter((f) => f.type.startsWith("image/"));
+                const skipped = allDropped.filter((f) => !f.type.startsWith("image/"));
+                if (dropped.length) {
+                  mergeFiles(dropped);
+                  setError(null);
+                }
+                if (skipped.length) {
+                  setError(
+                    `${t(lang, "dropSub")}: ${skipped.map((f) => f.name).join(", ")}`
+                  );
+                }
               }}
               className={cn(
                 "flex cursor-pointer flex-col items-center gap-2 rounded-xl border-[1.5px] border-dashed px-4 py-6 text-center transition-colors",
@@ -174,7 +197,10 @@ export function NewVisitDialog({
                 multiple
                 onChange={(e) => {
                   const picked = [...(e.target.files || [])];
-                  if (picked.length) setFiles(picked);
+                  if (picked.length) {
+                    mergeFiles(picked);
+                    setError(null);
+                  }
                   e.target.value = "";
                 }}
                 className="hidden"
@@ -224,15 +250,30 @@ export function NewVisitDialog({
               className="min-h-[130px] text-[13px]"
             />
             <div className="flex items-center gap-2">
-              <FileText className="h-3.5 w-3.5 text-muted-foreground" />
+              <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <input
                 ref={trFileRef}
                 type="file"
                 id="transcriptFile"
                 accept=".txt,.md,.json"
                 onChange={(e) => setTranscriptFile(e.target.files?.[0] || null)}
-                className="text-[12px] text-muted-foreground file:mr-2.5 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-background file:px-2.5 file:py-1 file:text-[12px] file:font-medium file:text-foreground hover:file:bg-accent"
+                className="min-w-0 flex-1 text-[12px] text-muted-foreground file:mr-2.5 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-background file:px-2.5 file:py-1 file:text-[12px] file:font-medium file:text-foreground hover:file:bg-accent"
               />
+              {transcriptFile && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t(lang, "clear")}
+                  onClick={() => {
+                    setTranscriptFile(null);
+                    if (trFileRef.current) trFileRef.current.value = "";
+                  }}
+                  className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -244,6 +285,7 @@ export function NewVisitDialog({
             variant="ghost"
             size="sm"
             onClick={async () => {
+              reset();
               onOpenChange(false);
               await onCreateEmpty();
             }}

@@ -13,7 +13,7 @@ import os
 import re
 from typing import Awaitable, Callable
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 log = logging.getLogger("copilot.gemini")
 
@@ -57,6 +57,7 @@ def prepare_image(data: bytes, max_edge: int = MAX_EDGE) -> bytes:
     if w * h > MAX_IMAGE_PIXELS:
         raise ValueError(f"image has too many pixels ({w}x{h})")
     img.draft("RGB", (max_edge, max_edge))  # JPEG: decode at reduced size, much less memory
+    img = ImageOps.exif_transpose(img)      # honor phone camera EXIF rotation before stripping metadata
     img = img.convert("RGB")
     img.thumbnail((max_edge, max_edge))
     buf = io.BytesIO()

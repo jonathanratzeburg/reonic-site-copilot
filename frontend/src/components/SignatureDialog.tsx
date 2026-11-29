@@ -43,17 +43,22 @@ export function SignatureDialog({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const lastPtRef = useRef<{ x: number; y: number } | null>(null);
   const drawingRef = useRef(false);
+  const cssSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
 
   const initCanvas = () => {
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
-    if (!canvas || !wrap) return;
-    const rect = wrap.getBoundingClientRect();
+    if (!canvas || !wrap) return false;
+    // Use clientWidth/clientHeight (unaffected by Radix zoom-in-95 scale animation)
+    const cssW = wrap.clientWidth;
+    const cssH = wrap.clientHeight;
+    if (cssW < 10 || cssH < 10) return false;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.max(1, Math.round(rect.width * dpr));
-    canvas.height = Math.max(1, Math.round(rect.height * dpr));
+    canvas.width = Math.max(1, Math.round(cssW * dpr));
+    canvas.height = Math.max(1, Math.round(cssH * dpr));
+    cssSizeRef.current = { w: cssW, h: cssH };
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) return false;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.strokeStyle = "#171717";
     ctx.lineWidth = 2.4;
@@ -63,6 +68,7 @@ export function SignatureDialog({
     setDrawing(false);
     drawingRef.current = false;
     lastPtRef.current = null;
+    return true;
   };
 
   useEffect(() => {
@@ -70,8 +76,19 @@ export function SignatureDialog({
       setSigner(initialSigner || "");
       setError(null);
       setHasInk(false);
-      const id = requestAnimationFrame(() => initCanvas());
-      return () => cancelAnimationFrame(id);
+      let cancelled = false;
+      let rafId = 0;
+      const attempt = (tries = 0) => {
+        if (cancelled) return;
+        if (!initCanvas() && tries < 6) {
+          rafId = requestAnimationFrame(() => attempt(tries + 1));
+        }
+      };
+      rafId = requestAnimationFrame(() => attempt(0));
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(rafId);
+      };
     }
   }, [open, initialSigner, itemId]);
 
@@ -93,7 +110,10 @@ export function SignatureDialog({
 
   const getPt = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = canvasRef.current!.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    const { w, h } = cssSizeRef.current;
+    const scaleX = r.width > 0 && w > 0 ? w / r.width : 1;
+    const scaleY = r.height > 0 && h > 0 ? h / r.height : 1;
+    return { x: (e.clientX - r.left) * scaleX, y: (e.clientY - r.top) * scaleY };
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {

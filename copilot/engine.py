@@ -220,6 +220,8 @@ class Visit:
     version: int = 0
     live_extracted_up_to: int = -1                    # highest live segment idx extracted in background
     _persist: object = field(default=None, repr=False, compare=False)
+    deleted: bool = field(default=False, repr=False, compare=False)
+    _active_photo_jobs: int = field(default=0, repr=False, compare=False)
 
     @property
     def items(self) -> list[FlatItem]:
@@ -537,7 +539,7 @@ async def extract_live_transcript(visit: Visit, fast: bool = False) -> int:
     if added or risks_added:
         visit.log(f"Live conversation pass: +{added} answer(s) captured")
         fuse(visit)
-    elif callable(visit._persist):
+    elif not visit.deleted and callable(visit._persist):
         try:
             visit._persist(visit)
         except Exception as exc:
@@ -796,7 +798,7 @@ def fuse(visit: Visit) -> dict:
     visit.version += 1
     visit.updated = time.time()
     visit.result = {"items": out_items, "flags": flags, "hidden": hidden, "version": visit.version}
-    if callable(visit._persist):
+    if not visit.deleted and callable(visit._persist):
         try:
             visit._persist(visit)
         except Exception as exc:
@@ -970,10 +972,13 @@ def compute_flags(visit: Visit, items: list[FlatItem], out: dict) -> list[dict]:
 async def run_batch(visit: Visit) -> dict:
     names = list(visit.photos)
     visit.progress = {"stage": "photos", "done": 0, "total": len(names) + 1}
+    visit._active_photo_jobs += 1
     visit.log(f"Analyzing {len(names)} photos and the conversation…")
     labels = {i.id: i.label for i in visit.items}
 
     async def one(name):
+        if visit.deleted:
+            return
         try:
             a = await analyze_photo(visit, name)
             q = (a.get("quality") or {})
@@ -983,10 +988,14 @@ async def run_batch(visit: Visit) -> dict:
                       else f" (unusable: {', '.join(q.get('issues') or [])})"))
         except Exception as exc:
             visit.log(f"{name}: analysis failed ({exc})", "error")
+        if visit.deleted:
+            return
         visit.progress["done"] += 1
         fuse(visit)
 
     async def talk():
+        if visit.deleted:
+            return
         try:
             t = await extract_answers(visit, [s for s in visit.segments if s["source"] == "upload"])
             visit.transcript_answers = t.get("answers") or []
@@ -994,11 +1003,19 @@ async def run_batch(visit: Visit) -> dict:
             visit.log(f"Conversation: {len(visit.transcript_answers)} answers extracted")
         except Exception as exc:
             visit.log(f"Conversation analysis failed ({exc})", "error")
+        if visit.deleted:
+            return
         visit.progress["done"] += 1
         fuse(visit)
 
-    await asyncio.gather(talk(), *(one(n) for n in names))
-    visit.progress["stage"] = "done"
+    try:
+        await asyncio.gather(talk(), *(one(n) for n in names))
+    finally:
+        visit._active_photo_jobs = max(0, visit._active_photo_jobs - 1)
+    if visit.deleted:
+        return visit.result
+    if visit._active_photo_jobs == 0:
+        visit.progress["stage"] = "done"
     res = fuse(visit)
     s = status_counts(visit)
     visit.log(f"Checklist ready: {s['filled']} filled, {s['missing']} missing, "
@@ -1372,12 +1389,15 @@ def mark_not_possible(visit: Visit, item_id: str, reason: str, quote: str, trans
     item = next((i for i in visit.items if i.id == item_id), None)
     if item is None:
         raise KeyError(item_id)
+    if item.type == "signature":
+        raise ValueError("signatures cannot be marked not possible")
     if not (reason or "").strip():
         raise ValueError("a reason is required")
     hit = ground_quote(quote, visit.segments)
     if hit is None:
         raise ValueError("quote not found in what was said")
     seg, quote = hit
+    visit.overrides.pop(item_id, None)
     visit.skips[item_id] = {"reason": reason.strip(), "quote": quote, "translation": translation, "segment": seg}
     visit.log(f'Not possible: "{item.label}" ({reason.strip()})')
     return fuse(visit)

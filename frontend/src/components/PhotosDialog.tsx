@@ -341,9 +341,9 @@ export function PhotosDialog({
                 </button>
               </div>
 
-              {/* Right: Live Selected Photo Inspector (Desktop lg+) */}
+              {/* Right: Live Selected Photo Inspector (Desktop lg+, sticky while scrolling gallery) */}
               {selectedPhoto && (
-                <div className="hidden flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs lg:flex">
+                <div className="hidden flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs lg:sticky lg:top-0 lg:flex lg:self-start">
                   <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
                     <span className="truncate font-mono text-[11.5px] font-medium text-foreground">
                       {selectedPhoto.name}

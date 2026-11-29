@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -44,9 +45,11 @@ export function TranscriptDialog({
   const [filter, setFilter] = useState<"all" | "cited" | "live">("all");
 
   useEffect(() => {
-    setQuery("");
-    setFilter("all");
-  }, [visit?.id]);
+    if (!open) {
+      setQuery("");
+      setFilter("all");
+    }
+  }, [open, visit?.id]);
 
   const citedSet = useMemo(() => {
     const items = visit?.result?.items || {};
@@ -225,6 +228,21 @@ export function TranscriptDialog({
                   {segments.length === 0 ? t(lang, "noConvDesc") : t(lang, "noMatchesDesc")}
                 </EmptyDescription>
               </EmptyHeader>
+              {segments.length > 0 && (
+                <EmptyContent>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setQuery("");
+                      setFilter("all");
+                    }}
+                  >
+                    {t(lang, "clearFilters")}
+                  </Button>
+                </EmptyContent>
+              )}
             </Empty>
           )}
         </div>

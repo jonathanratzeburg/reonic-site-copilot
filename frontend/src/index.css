@@ -249,15 +249,20 @@
   .print-only-report {
     position: static !important;
     inset: auto !important;
+    margin: 0 !important;
     max-height: none !important;
     width: 100% !important;
     max-width: none !important;
     box-shadow: none !important;
     border: none !important;
     overflow: visible !important;
+    --tw-translate-x: 0px !important;
+    --tw-translate-y: 0px !important;
     transform: none !important;
+    animation: none !important;
+    transition: none !important;
   }
-  .print-only-report * {
+  .print-only-report :not(img):not(svg):not(canvas) {
     overflow: visible !important;
     max-height: none !important;
   }

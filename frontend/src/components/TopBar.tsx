@@ -120,18 +120,28 @@ export function TopBar({
           <h1
             className={cn(
               "m-0 shrink-0 whitespace-nowrap text-[13.5px] font-semibold tracking-[-0.02em] text-foreground max-sm:text-[12px]",
-              callLive && "max-sm:hidden"
+              callLive && "hidden @[640px]:block @[920px]:hidden @[1060px]:block"
             )}
           >
             Site Visit{" "}
-            <span className="hidden font-medium text-muted-foreground @[520px]:inline @[760px]:hidden @[1040px]:inline">
+            <span
+              className={cn(
+                "hidden font-medium text-muted-foreground",
+                callLive
+                  ? "@[680px]:inline @[920px]:hidden @[1160px]:inline"
+                  : "@[540px]:inline @[920px]:hidden @[1080px]:inline"
+              )}
+            >
               Copilot
             </span>
           </h1>
 
           <Separator
             orientation="vertical"
-            className={cn("h-3.5 shrink-0", callLive && "max-sm:hidden")}
+            className={cn(
+              "h-3.5 shrink-0",
+              callLive && "hidden @[640px]:block @[920px]:hidden @[1060px]:block"
+            )}
           />
 
           <span
@@ -157,16 +167,16 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Center: Container-responsive Workspace Nav (shows only when stage width >= 760px — zero crowding at 1024px!) */}
+      {/* Center: Container-responsive Workspace Nav (shows only when stage width >= 920px — zero crowding at 1024px & 1280px!) */}
       <nav
         aria-label="Workspace views"
-        className="hidden shrink-0 items-center gap-0.5 rounded-full border border-white/75 bg-background/95 p-1 shadow-md backdrop-blur-md @[760px]:inline-flex"
+        className="hidden shrink-0 items-center gap-0.5 rounded-full border border-white/75 bg-background/95 p-1 shadow-md backdrop-blur-md @[920px]:inline-flex"
       >
         <button
           type="button"
           onClick={() => onOpenModal(null)}
           className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors",
+            "inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium transition-colors @[1040px]:gap-1.5 @[1040px]:px-2.5 @[1040px]:text-xs",
             activeModal === null
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -180,7 +190,7 @@ export function TopBar({
           type="button"
           onClick={() => onOpenModal("photos")}
           className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors",
+            "inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium transition-colors @[1040px]:gap-1.5 @[1040px]:px-2.5 @[1040px]:text-xs",
             activeModal === "photos"
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -204,7 +214,7 @@ export function TopBar({
           type="button"
           onClick={() => onOpenModal("transcript")}
           className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors",
+            "inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium transition-colors @[1040px]:gap-1.5 @[1040px]:px-2.5 @[1040px]:text-xs",
             activeModal === "transcript"
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -229,7 +239,7 @@ export function TopBar({
           disabled={!visit}
           onClick={() => onOpenModal("report")}
           className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors disabled:opacity-45",
+            "inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium transition-colors disabled:opacity-45 @[1040px]:gap-1.5 @[1040px]:px-2.5 @[1040px]:text-xs",
             activeModal === "report"
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:bg-accent hover:text-foreground"

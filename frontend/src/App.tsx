@@ -84,7 +84,12 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [mobileReticleTop, setMobileReticleTop] = useState(252);
-  const [photosNotice, setPhotosNotice] = useState<{ text: string; warn: boolean } | null>(null);
+  const [photosNotice, setPhotosNotice] = useState<{
+    text: string;
+    warn: boolean;
+    autoClearOnIdle?: boolean;
+  } | null>(null);
+  const photosNoticeTimerRef = useRef<number | null>(null);
   const [highlightSegIdx, setHighlightSegIdx] = useState<number | null>(null);
   const [sigItemId, setSigItemId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ open: boolean; src: string; photoName: string }>({
@@ -339,6 +344,9 @@ export default function App() {
     }
     for (const r of Object.values(s.result?.items || {})) {
       if (r.note && !cache[r.note] && !failed.has(r.note)) needed.add(r.note);
+      for (const e of r.evidence || []) {
+        if (e.note && !cache[e.note] && !failed.has(e.note)) needed.add(e.note);
+      }
     }
     for (const p of s.photos || []) {
       if (p.caption && !cache[p.caption] && !failed.has(p.caption)) needed.add(p.caption);
@@ -435,12 +443,14 @@ export default function App() {
       localStorage.setItem("visitId", nextState.id);
       setVisit(nextState);
       if (nextState.progress?.stage !== "photos") {
-        setPhotosNotice((prev) => (prev && !prev.warn ? null : prev));
+        setPhotosNotice((prev) => (prev?.autoClearOnIdle ? null : prev));
       }
       if (resetEditors) {
         setEditingItem(null);
         setMarkingNpItem(null);
         setExpandedItem(null);
+        setCurrentItem(null);
+        setLiveSpecs([]);
       }
       if (langRef.current !== "en") ensureDynamicTranslations(nextState);
     },
@@ -702,7 +712,7 @@ export default function App() {
       } else if (s.progress) {
         setVisit((prev) => (prev ? { ...prev, progress: s.progress } : prev));
         if (s.progress.stage !== "photos") {
-          setPhotosNotice((prev) => (prev && !prev.warn ? null : prev));
+          setPhotosNotice((prev) => (prev?.autoClearOnIdle ? null : prev));
         }
       }
     } catch {
@@ -754,13 +764,15 @@ export default function App() {
   }, [sendFrame]);
 
   const waitForPhotoFeedback = useCallback(
-    async (photoName: string, timeoutMs = 15000) => {
+    async (photoName: string, targetVisitId: string, timeoutMs = 15000) => {
       const startMs = Date.now();
       const deadline = startMs + timeoutMs;
-      while (Date.now() < deadline && visitRef.current?.id) {
+      while (Date.now() < deadline && visitRef.current?.id === targetVisitId) {
         await new Promise((ok) => setTimeout(ok, 650));
+        if (visitRef.current?.id !== targetVisitId) return;
         try {
-          const st = await api.getVisit(visitRef.current.id);
+          const st = await api.getVisit(targetVisitId);
+          if (visitRef.current?.id !== targetVisitId) return;
           applyVisitState(st, false);
           const p = (st.photos || []).find((x) => x.name === photoName);
           if (p && (p.caption || p.quality)) {
@@ -794,6 +806,7 @@ export default function App() {
           // continue
         }
       }
+      if (visitRef.current?.id !== targetVisitId) return;
       showCoach({
         coach: t(langRef.current, "photoSaved"),
         quality: { usable: true },
@@ -824,7 +837,7 @@ export default function App() {
       const data = await api.uploadPhotos(curVisit.id, fd);
       const addedName = data.added?.[0];
       if (addedName) {
-        waitForPhotoFeedback(addedName);
+        waitForPhotoFeedback(addedName, curVisit.id);
       } else {
         showCoach({
           coach: t(langRef.current, "photoSaved"),
@@ -912,7 +925,7 @@ export default function App() {
     return () => clearInterval(iv);
   }, [callLive]);
 
-  const endCall = useCallback(() => {
+  const endCall = useCallback((suppressReport = false) => {
     wsManualCloseRef.current = !langSwitchingRef.current;
     wsReconnectingRef.current = false;
     setReconnecting(false);
@@ -961,7 +974,7 @@ export default function App() {
     wakeLockRef.current?.release?.().catch(() => {});
     wakeLockRef.current = null;
 
-    if (wasLive && callAnswersRef.current > 0) {
+    if (!suppressReport && wasLive && callAnswersRef.current > 0) {
       setActiveModal("report");
     }
     callAnswersRef.current = 0;
@@ -1295,7 +1308,14 @@ export default function App() {
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
           target.isContentEditable);
-      if (!typing && e.key.toLowerCase() === "m" && callLiveRef.current) {
+      if (
+        !typing &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === "m" &&
+        callLiveRef.current
+      ) {
         setMutedState(!micMutedRef.current);
       }
     };
@@ -1313,6 +1333,8 @@ export default function App() {
 
   const handleSelectRoom = useCallback(
     (segment: string, firstOpenId: string) => {
+      setActiveModal(null);
+      setLightbox((prev) => (prev.open ? { ...prev, open: false } : prev));
       setEditingItem(null);
       setMarkingNpItem(null);
       setFilterResetNonce((n) => n + 1);
@@ -1329,6 +1351,8 @@ export default function App() {
 
   const handleJumpToItem = useCallback(
     (itemId: string) => {
+      setActiveModal(null);
+      setLightbox((prev) => (prev.open ? { ...prev, open: false } : prev));
       setEditingItem(null);
       setMarkingNpItem(null);
       setFilterResetNonce((n) => n + 1);
@@ -1492,7 +1516,10 @@ export default function App() {
           } else if (added.length) {
             const msg = tf(langRef.current, "analyzingPhotos", { n: added.length });
             showCoach({ coach: msg, quality: { usable: true } });
-            if (inPhotos) setPhotosNotice({ text: msg, warn: false });
+            if (inPhotos) {
+              if (photosNoticeTimerRef.current) clearTimeout(photosNoticeTimerRef.current);
+              setPhotosNotice({ text: msg, warn: false, autoClearOnIdle: true });
+            }
           }
           pollVisit();
         } catch (e) {
@@ -1530,7 +1557,13 @@ export default function App() {
       try {
         const st = await api.deletePhoto(curVisit.id, name);
         applyVisitState(st, false);
+        if (photosNoticeTimerRef.current) clearTimeout(photosNoticeTimerRef.current);
         setPhotosNotice({ text: t(langRef.current, "photoDeleted"), warn: false });
+        photosNoticeTimerRef.current = window.setTimeout(() => {
+          setPhotosNotice((prev) =>
+            prev && !prev.warn && !prev.autoClearOnIdle ? null : prev
+          );
+        }, 4200);
       } catch (e) {
         setPhotosNotice({
           text: e instanceof Error ? e.message : t(langRef.current, "sendFailed"),
@@ -1592,6 +1625,7 @@ export default function App() {
   );
 
   const handleLoadSample = useCallback(async () => {
+    if (callLiveRef.current || wsReconnectingRef.current) endCall(true);
     try {
       const st = await api.createSampleVisit();
       applyVisitState(st, true);
@@ -1601,9 +1635,10 @@ export default function App() {
         quality: { usable: false },
       });
     }
-  }, [applyVisitState, showCoach]);
+  }, [applyVisitState, endCall, showCoach]);
 
   const handleCreateEmpty = useCallback(async () => {
+    if (callLiveRef.current || wsReconnectingRef.current) endCall(true);
     try {
       const st = await api.createEmptyVisit();
       applyVisitState(st, true);
@@ -1613,14 +1648,15 @@ export default function App() {
         quality: { usable: false },
       });
     }
-  }, [applyVisitState, showCoach]);
+  }, [applyVisitState, endCall, showCoach]);
 
   const handleAnalyzeBatch = useCallback(
     async (fd: FormData) => {
+      if (callLiveRef.current || wsReconnectingRef.current) endCall(true);
       const st = await api.createBatchVisit(fd);
       applyVisitState(st, true);
     },
-    [applyVisitState]
+    [applyVisitState, endCall]
   );
 
   const handleRenameVisit = useCallback(
@@ -1639,10 +1675,11 @@ export default function App() {
 
   const handleSwitchVisit = useCallback(
     async (visitId: string) => {
+      if (callLiveRef.current || wsReconnectingRef.current) endCall(true);
       const st = await api.getVisit(visitId);
       applyVisitState(st, true);
     },
-    [applyVisitState]
+    [applyVisitState, endCall]
   );
 
   const handleDeleteVisit = useCallback(
