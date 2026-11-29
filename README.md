@@ -249,10 +249,15 @@ Open **`http://localhost:8420`** in Chrome, Safari, or Edge.
 
 Mobile browsers require **HTTPS** to access the camera and microphone on non-localhost origins.
 
-1. Set a password in `.env` (our `Guard` middleware refuses remote/proxy traffic by default unless `COPILOT_PASSWORD` is set):
-   ```bash
-   echo "COPILOT_PASSWORD=choose-a-strong-password" >> .env
-   ```
+1. Allow remote/tunnel access in `.env` (our `Guard` middleware is secure-by-default and refuses remote traffic unless you opt in):
+   - **Recommended (password-protected):**
+     ```bash
+     echo "COPILOT_PASSWORD=choose-a-strong-password" >> .env
+     ```
+   - **Open demo mode (no login prompt, e.g. for live hackathon judging):**
+     ```bash
+     echo "COPILOT_ALLOW_REMOTE=1" >> .env
+     ```
 2. Start the app locally:
    ```bash
    uv run uvicorn main:app --port 8420
@@ -261,7 +266,7 @@ Mobile browsers require **HTTPS** to access the camera and microphone on non-loc
    ```bash
    cloudflared tunnel --url http://localhost:8420
    ```
-4. Open the printed `https://*.trycloudflare.com` URL on your phone. Sign in once (any username + your `COPILOT_PASSWORD`); the app sets a 12-hour `HttpOnly; SameSite=Strict; Secure` cookie so the WebSocket call connects seamlessly.
+4. Open the printed `https://*.trycloudflare.com` URL on your phone. If `COPILOT_PASSWORD` is set, sign in once (any username + your password) to receive a 12-hour `HttpOnly; SameSite=Strict; Secure` session cookie.
 
 ### C. Frontend Development Mode (Editing the React SPA)
 
@@ -430,17 +435,18 @@ Following Reonic's recommendation (their provided photos and transcripts aren't 
 | `03-listed-house-solar-thermal` | 1780 half-timbered **listed building**, beaver-tail tiles, existing **solar thermal** system (both spoken & photographed → agreement, not conflict), oil boiler, and one photo too dark to use. |
 | `04-vague-homeowner-dont-guess` | **Anti-hallucination test:** Homeowners are unsure about system size, timeline, scaffolding, and listed status. Pipeline must **leave them open** (`missing` / `needs human`) instead of guessing, still trust the old meter-cabinet photo, and request a retake of the only (blurry) house photo. |
 
-**Latest evaluation run** (`uv run python eval.py cases/`, `gemini-3.8-flash`):
+**Latest live evaluation run** (`uv run python eval.py cases/ -v`, `gemini-3.8-flash` on current `main`):
 
 | Suite | Values | Statuses | Required Flags | Quotes Grounded in Transcript |
 |---|---|---|---|---|
-| **4 visits** | **46 / 46 (100%)** | **55 / 55 (100%)** | **12 / 12 (100%)** | **43 / 43 (100%)** |
+| **4 visits** | **44 / 46 (96%)** | **53 / 55 (96%)** | **12 / 12 (100%)** | **41 / 41 (100%)** |
 
-*Honest caveats:*
+*Honest caveats & real failure modes:*
+- **The 2 misses on the latest run were conservative conflicts, not hallucinations:** in case 01 (outdoor distance to neighbours) and case 02 (scaffolding room), a wide garden photo made Gemini Vision infer a different option than the transcript, so fusion flagged both as `conflict` for human confirmation rather than guessing silently. Case 03 (`15/15`) and Case 04 (`3/3` values, `9/9` statuses — zero guessing on vague answers) both scored 100%.
 - Four self-authored visits are a strong smoke test, not a statistical benchmark; cases 01–03 state facts clearly while case 04 specifically stress-tests vagueness.
 - Earlier eval runs uncovered real bugs (an under-sink instantaneous heater misread as a storage tank, duplicate flags, photo requests for absent systems) which we fixed with general rules — so these 4 visits are no longer blind holdouts.
 - Quote grounding is 100% by construction: ungrounded quotes are deterministically dropped before fusion.
-- Extra non-scored model risk phrasings can vary slightly run-to-run; scored checklist values and rule flags were stable.
+- Model vision/risk output varies slightly run-to-run (earlier runs scored 46/46); rule-based flags and quote grounding stay 100%.
 
 ### 81 Automated Tests (All Passing)
 
