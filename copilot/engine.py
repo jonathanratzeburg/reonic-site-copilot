@@ -471,12 +471,17 @@ async def extract_live_transcript(visit: Visit, fast: bool = False) -> int:
     by_id = {i.id: i for i in visit.items}
 
     existing_keys = set()
+    live_explicit_ids = set()
     for a in visit.transcript_answers + visit.live_answers:
         iid = str(a.get("item_id") or "")
         it = by_id.get(iid)
         val = coerce_value(it, a.get("value")) if it else None
         if val is not None:
             existing_keys.add((iid, _fmt(val).lower()))
+    for a in visit.live_answers:
+        iid = str(a.get("item_id") or "")
+        if iid:
+            live_explicit_ids.add(iid)
 
     added = 0
     for a in out.get("answers") or []:
@@ -485,6 +490,9 @@ async def extract_live_transcript(visit: Visit, fast: bool = False) -> int:
         iid = str(a.get("item_id") or "")
         it = by_id.get(iid)
         if not it or it.type not in ANSWERABLE:
+            continue
+        # Never clobber items already explicitly marked not possible or answered via record_answer
+        if iid in visit.skips or (it.type != "checkbox" and iid in live_explicit_ids):
             continue
         val = coerce_value(it, a.get("value"))
         if val is None:
@@ -496,12 +504,13 @@ async def extract_live_transcript(visit: Visit, fast: bool = False) -> int:
         if key in existing_keys:
             continue
         seg, quote = hit
+        conf = round(min(0.75, max(0.3, float(a.get("confidence") or 0.7))), 2)
         entry = {
             "item_id": iid,
             "value": val,
             "segment": seg,
             "quote": quote,
-            "confidence": round(float(a.get("confidence") or 0.7), 2),
+            "confidence": conf,
         }
         if a.get("translation"):
             entry["translation"] = str(a["translation"])
@@ -528,6 +537,11 @@ async def extract_live_transcript(visit: Visit, fast: bool = False) -> int:
     if added or risks_added:
         visit.log(f"Live conversation pass: +{added} answer(s) captured")
         fuse(visit)
+    elif callable(visit._persist):
+        try:
+            visit._persist(visit)
+        except Exception as exc:
+            log.warning("visit %s persist failed: %s", visit.id, exc)
     return added
 
 

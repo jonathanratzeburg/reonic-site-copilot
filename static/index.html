@@ -427,6 +427,7 @@ let schema = null, visit = null, visitId = null, version = -1, editing = null, m
 let droppedFiles = [], camOn = false, camStream = null, camDevices = [], camIdx = 0, torchOn = false;
 const NO_TURN = Symbol("no_turn");
 let ws = null, player = null, callLive = false, isRecording = false, micMuted = false, curA = NO_TURN, curU = NO_TURN, userTurnNew = true;
+let wsManualClose = false, wsReconnectAttempts = 0, wsReconnectTimer = null, wsReconnecting = false;
 let sigItemId = null, sigHasInk = false, sigDrawing = false, sigLastPt = null;
 let currentItem = null, langSwitching = false, wakeLock = null, callAnswers = 0;
 let callStartMs = 0, timerIv = null, orbDecayT = null, echoGateIv = null, echoGated = false;
@@ -850,12 +851,13 @@ function applyI18n() {
   if ($("newVisitTitle")) $("newVisitTitle").placeholder = t("visitLabelPlaceholder");
   if ($("visitTitleInput")) $("visitTitleInput").placeholder = t("visitLabelPlaceholder");
   $("btnCamLabel").textContent = camOn ? t("camOn") : t("startCam");
-  $("btnCallLabel").textContent = callLive ? t("endCall") : t("startCall");
+  $("btnCallLabel").textContent = (callLive || wsReconnecting) ? t("endCall") : t("startCall");
   const muteLabel = micMuted ? t("unmuteMic") : t("muteMic");
   $("btnMute").title = muteLabel; $("btnMute").setAttribute("aria-label", muteLabel);
   const torchLabel = torchOn ? t("torchOff") : t("torchOn");
   $("btnTorch").title = torchLabel; $("btnTorch").setAttribute("aria-label", torchLabel);
-  if (!callLive) $("statusText").textContent = t("standby");
+  if (wsReconnecting) $("statusText").textContent = t("reconnecting");
+  else if (!callLive) $("statusText").textContent = t("standby");
   else updateTimer();
   const voice = langMeta[currentLang]?.voice_name || "Voice";
   $("voiceBadge").textContent = `${voice} · ${currentLang.toUpperCase()}`;
@@ -1088,7 +1090,9 @@ function render(s) {
   const firstOpen = ordered.find(({ r }) => ["conflict", "needs human", "missing"].includes(r.status))?.it.id || null;
   const activeId = (currentItem && items[currentItem]) ? currentItem : firstOpen;
   const activeIdx = activeId ? ordered.findIndex((x) => x.it.id === activeId) : -1;
-  const activeSeg = activeIdx >= 0 ? ordered[activeIdx].seg.title : null;
+  const activeSegId = activeIdx >= 0 ? ordered[activeIdx].seg.id : null;
+  const activeSegTitle = activeIdx >= 0 ? ordered[activeIdx].seg.title : null;
+  const segByItemId = new Map(ordered.map((x) => [x.it.id, x.seg]));
 
   // Room / section quick-jump strip (shown when >1 section has open items)
   const openSegs = s.segments_open || [];
@@ -1097,8 +1101,10 @@ function render(s) {
     if (openSegs.length > 1) {
       roomStrip.classList.add("show");
       roomStrip.innerHTML = openSegs.map((sg) => {
-        const short = String(sg.segment || "").includes(": ") ? sg.segment.split(": ").slice(1).join(": ") : sg.segment;
-        const isAct = activeSeg && sg.segment === activeSeg;
+        const localSeg = sg.first_open_id ? segByItemId.get(sg.first_open_id) : null;
+        const displayTitle = localSeg?.title || sg.segment || "";
+        const short = String(displayTitle).includes(": ") ? String(displayTitle).split(": ").slice(1).join(": ") : displayTitle;
+        const isAct = localSeg && activeSegId ? localSeg.id === activeSegId : Boolean(activeSegTitle && sg.segment === activeSegTitle);
         return `<button type="button" class="kyc-room-chip ${isAct ? "active" : ""}" data-room-seg="${esc(sg.segment)}" data-room-first="${esc(sg.first_open_id || "")}">${esc(short)} (${num(sg.open)})</button>`;
       }).join("");
     } else {
@@ -1467,11 +1473,23 @@ function openLightbox(src, photoName = "") {
   const photo = photoName ? (visit?.photos || []).find((p) => p.name === photoName) : null;
   const boxes = photo?.boxes || [];
   const specs = photo?.specs || [];
-  boxesEl.innerHTML = boxes.map((b) => {
+  const lvlRank = { info: 0, low: 1, medium: 2, high: 3 };
+  const sortedBoxes = [...boxes].sort((a, b) => (lvlRank[a.level] ?? 0) - (lvlRank[b.level] ?? 0));
+  // Assign top-left tag slots from highest severity down so red risk tags always keep the top corner
+  const placedTags = [];
+  const tagOffsets = new Array(sortedBoxes.length).fill(0);
+  for (let i = sortedBoxes.length - 1; i >= 0; i--) {
+    const [y1, x1] = sortedBoxes[i].box || [0, 0];
+    const overlaps = placedTags.filter((p) => Math.abs(p.y1 - y1) < 60 && Math.abs(p.x1 - x1) < 160).length;
+    tagOffsets[i] = overlaps;
+    placedTags.push({ y1, x1 });
+  }
+  boxesEl.innerHTML = sortedBoxes.map((b, idx) => {
     const [y1, x1, y2, x2] = b.box || [0, 0, 0, 0];
     const lvl = ["high", "medium", "low", "info"].includes(b.level) ? b.level : "info";
     const style = `top:${(num(y1) / 10).toFixed(1)}%;left:${(num(x1) / 10).toFixed(1)}%;height:${(Math.max(15, num(y2) - num(y1)) / 10).toFixed(1)}%;width:${(Math.max(15, num(x2) - num(x1)) / 10).toFixed(1)}%;`;
-    return `<div class="lb-box ${esc(lvl)}" style="${style}"><span class="lb-box-tag">${esc(tr(b.label))}</span></div>`;
+    const tagStyle = tagOffsets[idx] > 0 ? ` style="top:${tagOffsets[idx] * 22}px"` : "";
+    return `<div class="lb-box ${esc(lvl)}" style="${style}"><span class="lb-box-tag"${tagStyle}>${esc(tr(b.label))}</span></div>`;
   }).join("");
 
   if (photo && (photo.caption || boxes.length || specs.length)) {
@@ -1500,19 +1518,25 @@ function openLightbox(src, photoName = "") {
   openModal("lightbox");
 }
 
+let _modalDownTarget = null;
+document.addEventListener("pointerdown", (ev) => {
+  _modalDownTarget = ev.target?.classList?.contains("modal") ? ev.target : null;
+});
+
 document.addEventListener("click", async (ev) => {
   const el = ev.target;
   if (!el.closest("#menuPop") && !el.closest("#btnMenu")) closeMenu();
 
   const closeBtn = el.closest("[data-close]");
   if (closeBtn) { closeModal(closeBtn.dataset.close); return; }
-  if (el.classList.contains("modal")) { closeModal(el.id); return; }
+  if (el.classList.contains("modal") && el === _modalDownTarget) { _modalDownTarget = null; closeModal(el.id); return; }
   if (el.id === "lightboxClose" || el.closest("#lightboxClose")) { closeModal("lightbox"); return; }
 
   if (el.dataset.zoom !== undefined) { openLightbox(el.src, el.dataset.photoName || ""); return; }
   const roomChip = el.closest("[data-room-seg]");
   if (roomChip) {
     const seg = roomChip.dataset.roomSeg, firstId = roomChip.dataset.roomFirst;
+    editing = null; markingNp = null;
     if (firstId) {
       currentItem = firstId;
       if (visit) render(visit);
@@ -1534,6 +1558,7 @@ document.addEventListener("click", async (ev) => {
       document.body.classList.add("mobile-rail-open");
       $("mobileExpandLabel").textContent = t("hide");
     }
+    editing = null; markingNp = null;
     expandedItem = id;
     currentItem = id;
     if (visit) render(visit);
@@ -1549,6 +1574,7 @@ document.addEventListener("click", async (ev) => {
   }
   const scopeBtn = el.closest("[data-scope]");
   if (scopeBtn && visitId) {
+    editing = null; markingNp = null;
     const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/scope`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ block_id: scopeBtn.dataset.scope, on: scopeBtn.dataset.on === "1" }),
@@ -1564,6 +1590,7 @@ document.addEventListener("click", async (ev) => {
       document.body.classList.add("mobile-rail-open");
       $("mobileExpandLabel").textContent = t("hide");
     }
+    editing = null; markingNp = null;
     expandedItem = jumpEl.dataset.jump;
     render(visit);
     scrollToItem(jumpEl.dataset.jump);
@@ -1939,7 +1966,11 @@ function openReport() {
     btn.disabled = true;
     try {
       const r = await fetch(`api/visits/${encodeURIComponent(visitId)}/followup?lang=${encodeURIComponent(currentLang)}`);
-      const d = r.ok ? await r.json() : null;
+      if (!r.ok) {
+        showCoach({ coach: await readError(r), quality: { usable: false } });
+        return;
+      }
+      const d = await r.json().catch(() => null);
       if (!d?.text) return;
       box.hidden = false;
       box.className = "r-followup-box";
@@ -1953,6 +1984,8 @@ function openReport() {
       };
       $("btnCopyFollowup").onclick = doCopy;
       await doCopy();
+    } catch {
+      showCoach({ coach: t("sendFailed"), quality: { usable: false } });
     } finally {
       btn.disabled = false;
     }
@@ -2267,7 +2300,7 @@ async function sendFrame(watch) {
 }
 
 async function waitForPhotoFeedback(photoName, timeoutMs = 15000) {
-  const deadline = Date.now() + timeoutMs;
+  const startMs = Date.now(), deadline = startMs + timeoutMs;
   while (Date.now() < deadline && visitId) {
     await new Promise((ok) => setTimeout(ok, 650));
     try {
@@ -2291,6 +2324,7 @@ async function waitForPhotoFeedback(photoName, timeoutMs = 15000) {
         }
         return;
       }
+      if (p && st.progress?.stage === "done" && Date.now() - startMs > 1800) break;
     } catch {}
   }
   showCoach({ coach: t("photoSaved"), quality: { usable: true } });
@@ -2357,12 +2391,34 @@ function showConfirm(text, np) {
 }
 
 // ── voice call (gradbot: Gradium STT ↔ Gemini ↔ Gradium TTS) ────────────
-let wsManualClose = false, wsReconnectAttempts = 0, wsReconnectTimer = null, wsReconnecting = false;
 function setOrb(mode) { $("voiceOrb").className = "kyc-orb" + (mode ? " " + mode : ""); }
 function updateTimer() {
+  if (wsReconnecting) return;
   const s = Math.max(0, Math.floor((Date.now() - callStartMs) / 1000));
   const clock = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
   $("statusText").textContent = micMuted ? `${t("live")} · ${clock} · ${t("muted")}` : `${t("live")} · ${clock}`;
+}
+
+function scheduleReconnect() {
+  ws = null;
+  callLive = false;
+  isRecording = false;
+  clearInterval(timerIv); timerIv = null;
+  clearInterval(echoGateIv); echoGateIv = null;
+  echoGated = false;
+  $("btnMute").hidden = true;
+  player?.stop(); player = null;
+  wsReconnecting = true;
+  wsReconnectAttempts += 1;
+  document.body.classList.add("incall");
+  setOrb("connecting");
+  $("statusText").textContent = t("reconnecting");
+  $("btnCallLabel").textContent = t("endCall");
+  showCoach({ coach: t("reconnecting"), quality: { usable: false } });
+  const delay = 1000 * Math.pow(2, wsReconnectAttempts - 1);
+  wsReconnectTimer = setTimeout(() => {
+    if (!wsManualClose && wsReconnecting) startCall({ isReconnect: true });
+  }, delay);
 }
 
 function syncMicEnabled() {
@@ -2429,7 +2485,10 @@ async function startCall({ isReconnect = false } = {}) {
       wsReconnecting = false;
       wsReconnectAttempts = 0;
       clearTimeout(wsReconnectTimer); wsReconnectTimer = null;
-      sock.send(JSON.stringify({ type: "start", sid: SID, visit_id: visitId, watch: $("watch").checked, language: currentLang }));
+      sock.send(JSON.stringify({
+        type: "start", sid: SID, visit_id: visitId, watch: $("watch").checked,
+        language: currentLang, focus_item_id: currentItem || undefined,
+      }));
       isRecording = true; callLive = true;
       if (!langSwitching && !wasRecon) { callAnswers = 0; callStartMs = Date.now(); }
       langSwitching = false;
@@ -2453,35 +2512,27 @@ async function startCall({ isReconnect = false } = {}) {
     sock.onclose = (ev) => {
       if (ws === sock) {
         const abnormal = ev && ev.code !== 1000 && ev.code !== 1005;
-        if (!wsManualClose && !langSwitching && opened && abnormal && wsReconnectAttempts < 3) {
-          ws = null;
-          isRecording = false;
-          clearInterval(echoGateIv); echoGateIv = null;
-          echoGated = false;
-          player?.stop(); player = null;
-          wsReconnecting = true;
-          wsReconnectAttempts += 1;
-          setOrb("connecting");
-          $("statusText").textContent = t("reconnecting");
-          showCoach({ coach: t("reconnecting"), quality: { usable: false } });
-          const delay = 1000 * Math.pow(2, wsReconnectAttempts - 1);
-          wsReconnectTimer = setTimeout(() => {
-            if (!wsManualClose && wsReconnecting) startCall({ isReconnect: true });
-          }, delay);
+        if (!wsManualClose && !langSwitching && (opened || isReconnect) && abnormal && wsReconnectAttempts < 3) {
+          scheduleReconnect();
           return;
         }
         endCall();
         if (!opened || abnormal) {
-          showCoach({ coach: opened ? t("callDropped") : t("callFailed"), quality: { usable: false } });
+          showCoach({ coach: (opened || isReconnect) ? t("callDropped") : t("callFailed"), quality: { usable: false } });
         }
       }
     };
   } catch (e) {
     console.error(e);
+    const name = e?.name || "";
+    const isPermErr = name === "NotAllowedError" || name === "PermissionDeniedError" || name === "NotFoundError";
+    if (isReconnect && !wsManualClose && !isPermErr && wsReconnectAttempts < 3) {
+      scheduleReconnect();
+      return;
+    }
     langSwitching = false;
     endCall();
-    const name = e?.name || "";
-    const msg = (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "NotFoundError")
+    const msg = isPermErr
       ? t("micBlocked")
       : (e?.message || t("callFailed"));
     showCoach({ coach: msg, quality: { usable: false } });
