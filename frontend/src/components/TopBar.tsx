@@ -94,8 +94,8 @@ export function TopBar({
       <div className="flex min-w-0 shrink items-center gap-2">
         <div
           className={cn(
-            "kyc-brand-pill inline-flex h-9 min-w-0 items-center gap-2 rounded-full border border-white/75 bg-background/95 pl-1.5 pr-3 shadow-md backdrop-blur-md",
-            "max-sm:h-[34px] max-sm:gap-1.5 max-sm:pl-1 max-sm:pr-2.5"
+            "kyc-brand-pill inline-flex h-9 min-w-0 max-w-full items-center gap-2 overflow-hidden rounded-full border border-white/75 bg-background/95 pl-1.5 pr-3 shadow-md backdrop-blur-md",
+            "max-sm:h-[34px] max-sm:gap-1.5 max-sm:pl-1 max-sm:pr-2"
           )}
         >
           <div
@@ -119,12 +119,12 @@ export function TopBar({
 
           <h1
             className={cn(
-              "m-0 whitespace-nowrap text-[13.5px] font-semibold tracking-[-0.02em] text-foreground max-sm:text-[12.5px]",
+              "m-0 shrink-0 whitespace-nowrap text-[13.5px] font-semibold tracking-[-0.02em] text-foreground max-sm:text-[12px]",
               callLive && "max-sm:hidden"
             )}
           >
             Site Visit{" "}
-            <span className="hidden font-medium text-muted-foreground @[520px]:inline">
+            <span className="hidden font-medium text-muted-foreground @[520px]:inline @[760px]:hidden @[1040px]:inline">
               Copilot
             </span>
           </h1>
@@ -137,7 +137,7 @@ export function TopBar({
           <span
             id="statusChip"
             className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium tabular-nums",
+              "inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-medium tabular-nums max-sm:gap-1 max-sm:text-[11.5px]",
               callLive ? "font-semibold text-success-fg" : "text-muted-foreground"
             )}
           >
@@ -152,7 +152,7 @@ export function TopBar({
                     : "bg-neutral-400"
               )}
             />
-            <span id="statusText">{statusText}</span>
+            <span id="statusText" className="truncate">{statusText}</span>
           </span>
         </div>
       </div>
@@ -166,7 +166,7 @@ export function TopBar({
           type="button"
           onClick={() => onOpenModal(null)}
           className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors",
+            "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors",
             activeModal === null
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -180,7 +180,7 @@ export function TopBar({
           type="button"
           onClick={() => onOpenModal("photos")}
           className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors",
+            "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors",
             activeModal === "photos"
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -204,7 +204,7 @@ export function TopBar({
           type="button"
           onClick={() => onOpenModal("transcript")}
           className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors",
+            "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors",
             activeModal === "transcript"
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -229,7 +229,7 @@ export function TopBar({
           disabled={!visit}
           onClick={() => onOpenModal("report")}
           className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors disabled:opacity-45",
+            "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors disabled:opacity-45",
             activeModal === "report"
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -257,7 +257,7 @@ export function TopBar({
       </nav>
 
       {/* Right: Quick Search (⌘K), Language, Torch, Flip, Overflow Menu */}
-      <div className="kyc-top-right flex shrink-0 items-center gap-1.5">
+      <div className="kyc-top-right flex shrink-0 items-center gap-1.5 max-sm:gap-1">
         {/* Command Palette Trigger (shows cleanly when stage >= 480px) */}
         <Tooltip>
           <TooltipTrigger asChild>
@@ -280,17 +280,17 @@ export function TopBar({
           id="langPicker"
           title="Voice & UI language"
           className={cn(
-            "relative inline-flex h-9 items-center rounded-full border border-white/75 bg-background/95 shadow-md backdrop-blur-md transition-colors hover:bg-background max-sm:h-[34px]",
+            "relative inline-flex h-9 items-center rounded-full border border-white/75 bg-background/95 shadow-md backdrop-blur-md transition-colors hover:bg-background max-sm:h-[32px]",
             langLoading && "opacity-65"
           )}
         >
-          <Globe className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground max-sm:left-2" />
+          <Globe className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground max-sm:left-2 max-sm:h-3 max-sm:w-3" />
           <select
             id="langSelect"
             aria-label="Language"
             value={lang}
             onChange={(e) => onChangeLang(e.target.value as LangCode)}
-            className="h-full cursor-pointer appearance-none bg-transparent pl-8 pr-6 text-[12.5px] font-medium text-foreground outline-none max-sm:pl-7 max-sm:pr-5 max-sm:text-[11.5px]"
+            className="h-full cursor-pointer appearance-none bg-transparent pl-8 pr-6 text-[12.5px] font-medium text-foreground outline-none max-sm:pl-6 max-sm:pr-4.5 max-sm:text-[11.5px]"
           >
             {SUPPORTED_LANGS.map((code) => (
               <option key={code} value={code}>
@@ -298,7 +298,7 @@ export function TopBar({
               </option>
             ))}
           </select>
-          <ChevronDown className="pointer-events-none absolute right-2 h-3 w-3 text-muted-foreground" />
+          <ChevronDown className="pointer-events-none absolute right-2 h-3 w-3 text-muted-foreground max-sm:right-1.5" />
         </div>
 
         {/* Flashlight / Torch */}
@@ -312,14 +312,14 @@ export function TopBar({
                 aria-label={torchOn ? t(lang, "torchOff") : t(lang, "torchOn")}
                 aria-pressed={torchOn}
                 className={cn(
-                  "inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/75 bg-background/95 text-foreground shadow-md backdrop-blur-md transition-all hover:bg-background max-sm:h-[34px] max-sm:w-[34px]",
+                  "inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/75 bg-background/95 text-foreground shadow-md backdrop-blur-md transition-all hover:bg-background max-sm:h-8 max-sm:w-8",
                   torchOn && "border-warning-border bg-warning-bg text-warning-fg",
                   torchHint &&
                     !torchOn &&
                     "border-warning shadow-[0_0_0_3px_rgba(217,119,6,0.35)] animate-torch-hint"
                 )}
               >
-                <Flashlight className="h-4 w-4" />
+                <Flashlight className="h-4 w-4 max-sm:h-3.5 max-sm:w-3.5" />
               </button>
             </TooltipTrigger>
             <TooltipContent>
@@ -337,9 +337,9 @@ export function TopBar({
                 type="button"
                 onClick={onFlipCam}
                 aria-label={t(lang, "switchCamera")}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/75 bg-background/95 text-foreground shadow-md backdrop-blur-md transition-colors hover:bg-background max-sm:h-[34px] max-sm:w-[34px]"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/75 bg-background/95 text-foreground shadow-md backdrop-blur-md transition-colors hover:bg-background max-sm:h-8 max-sm:w-8"
               >
-                <SwitchCamera className="h-4 w-4" />
+                <SwitchCamera className="h-4 w-4 max-sm:h-3.5 max-sm:w-3.5" />
               </button>
             </TooltipTrigger>
             <TooltipContent>{t(lang, "switchCamera")}</TooltipContent>
@@ -355,7 +355,7 @@ export function TopBar({
               variant="outline"
               size="icon"
               aria-label={t(lang, "moreOptions")}
-              className="h-9 w-9 rounded-full border-white/75 bg-background/95 text-foreground shadow-md backdrop-blur-md hover:bg-background max-sm:h-[34px] max-sm:w-[34px]"
+              className="h-9 w-9 rounded-full border-white/75 bg-background/95 text-foreground shadow-md backdrop-blur-md hover:bg-background max-sm:h-8 max-sm:w-8"
             >
               <MoreHorizontal className="h-4 w-4" />
             </Button>

@@ -221,7 +221,7 @@ export function CameraOverlay({
         id="camPrompt"
         className={cn(
           "kyc-cam-prompt absolute top-1/2 left-1/2 z-[4] w-[min(330px,88%)] -translate-x-1/2 -translate-y-1/2 transition-opacity duration-200",
-          camOn && "hidden pointer-events-none opacity-0"
+          camOn ? "hidden pointer-events-none opacity-0" : "pointer-events-auto"
         )}
       >
         <Card className="border-border bg-background/96 py-0 shadow-lg backdrop-blur-md">

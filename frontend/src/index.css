@@ -225,6 +225,13 @@
   animation: kycOrbPulse 1.4s ease-in-out infinite;
 }
 
+/* Radix injects inline pointer-events:auto on overlays/contents; never swallow clicks while closing */
+[data-slot="dialog-overlay"][data-state="closed"],
+[data-slot="dialog-content"][data-state="closed"],
+[data-slot="dropdown-menu-content"][data-state="closed"] {
+  pointer-events: none !important;
+}
+
 /* Print stylesheet for Executive Report PDF export */
 @media print {
   html,
@@ -234,7 +241,9 @@
     overflow: visible !important;
     background: #ffffff !important;
   }
-  .no-print {
+  .no-print,
+  [data-slot="dialog-overlay"],
+  [data-sonner-toaster] {
     display: none !important;
   }
   .print-only-report {

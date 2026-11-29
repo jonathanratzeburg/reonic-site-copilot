@@ -43,6 +43,11 @@ export function TranscriptDialog({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "cited" | "live">("all");
 
+  useEffect(() => {
+    setQuery("");
+    setFilter("all");
+  }, [visit?.id]);
+
   const citedSet = useMemo(() => {
     const items = visit?.result?.items || {};
     return new Set(

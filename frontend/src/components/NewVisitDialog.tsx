@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileImage, FileText, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,10 @@ export function NewVisitDialog({
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const trFileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (open) setError(null);
+  }, [open]);
 
   const reset = () => {
     setTitle("");
@@ -168,7 +172,11 @@ export function NewVisitDialog({
                 id="photoInput"
                 accept="image/*"
                 multiple
-                onChange={(e) => setFiles([...(e.target.files || [])])}
+                onChange={(e) => {
+                  const picked = [...(e.target.files || [])];
+                  if (picked.length) setFiles(picked);
+                  e.target.value = "";
+                }}
                 className="hidden"
               />
             </label>

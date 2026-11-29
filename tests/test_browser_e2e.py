@@ -86,6 +86,19 @@ async def _fake_gemini(model, system, parts):
                 "risks": [{"level": "high", "text": "Old wooden meter cabinet", "box_2d": [90, 120, 860, 880]}],
                 "specs": [{"label": "Brand", "value": "Hager"}, {"label": "Fuse", "value": "35 A"}],
             })
+        if "portrait" in fn:
+            return json.dumps({
+                "caption": "Portrait roof overview",
+                "coach": "Captured roof overview.",
+                "quality": {"usable": True, "issues": []},
+                "slots": [{"item_id": "photo_roof_overview", "fit": 0.94}],
+                "observations": [
+                    {"item_id": "roof_tile_type", "value": "clay tiles", "confidence": 0.9,
+                     "detail": "clay tiles", "box_2d": [150, 150, 850, 850]},
+                ],
+                "risks": [],
+                "specs": [{"label": "Pitch", "value": "35 deg"}],
+            })
         return json.dumps({
             "caption": f"Captured {fn}",
             "coach": "Good shot, saved.",
@@ -264,7 +277,7 @@ def test_desktop_and_mobile_full_browser_e2e(live_server):
                 "Homeowner: Less than 3 meters from the fence.",
             ]))
             page.click("#btnAnalyze")
-            page.wait_for_function("() => !document.getElementById('newModal').classList.contains('open')")
+            page.wait_for_function("() => !document.getElementById('newModal')?.classList.contains('open')")
             vid1 = page.evaluate("() => localStorage.getItem('visitId')")
             _wait_batch_done(page, vid1)
             page.wait_for_selector('.step[data-id="meter_cabinet_replacement"].st-conflict .conflict-btn', timeout=5000)
@@ -428,7 +441,7 @@ def test_desktop_and_mobile_full_browser_e2e(live_server):
             page.click("#btnSaveVisitTitle")
             page.wait_for_function("() => document.querySelector('#visitsList').textContent.includes('Weber · Renamed')")
             page.click("#btnNewEmptyFromVisits")
-            page.wait_for_function("() => !document.getElementById('visitsModal').classList.contains('open')")
+            page.wait_for_function("() => !document.getElementById('visitsModal')?.classList.contains('open')")
             vid2 = page.evaluate("() => localStorage.getItem('visitId')")
             assert vid2 != vid1
 
@@ -491,7 +504,7 @@ def test_browser_e2e_v2_regressions(live_server):
                 "Homeowner: Less than 3 meters from the fence.",
             ]))
             page.click("#btnAnalyze")
-            page.wait_for_function("() => !document.getElementById('newModal').classList.contains('open')")
+            page.wait_for_function("() => !document.getElementById('newModal')?.classList.contains('open')")
             vid = page.evaluate("() => localStorage.getItem('visitId')")
             _wait_batch_done(page, vid)
             page.wait_for_selector('#flagBar.show', timeout=5000)
@@ -569,7 +582,7 @@ def test_browser_e2e_v2_regressions(live_server):
             assert page.locator("#signatureModal").evaluate("el => el.classList.contains('open')")
             # Direct click on backdrop DOES close modal
             page.mouse.click(10, 10)
-            page.wait_for_function("() => !document.getElementById('signatureModal').classList.contains('open')")
+            page.wait_for_function("() => !document.getElementById('signatureModal')?.classList.contains('open')")
 
             # 7. Multi-attempt WS auto-reconnect: status stays "Verbinde erneut…" (>1.2s) & recovers on attempt #2
             page.click("#btnCall")
@@ -624,5 +637,244 @@ def test_browser_e2e_v2_regressions(live_server):
             page.click('#visitsModal [data-close="visitsModal"]')
 
             assert page_errors == [], f"Unexpected page errors: {page_errors}"
+        finally:
+            browser.close()
+
+
+def test_browser_e2e_react_spa_regressions(live_server):
+    """Covers React/shadcn SPA E2E regressions: clickable #camPrompt/#btnCam when camera is
+    blocked, bounded portrait inspector with aligned bounding-box overlay, PhotosDialog empty
+    filter state, nested Lightbox ArrowRight + Escape isolation, ReportDialog cross-visit reset
+    + @media print overlay hiding + strict conflict/empty filter, CommandPalette localized rooms
+    + filter-clearing jump, live caption clearing on WS open, M-key mute guard, and 5-language
+    mobile 390px TopBar pill containment."""
+    base, tmp = live_server
+    meter_jpg = tmp / "meter_spa.jpg"
+    portrait_jpg = tmp / "portrait_spa.jpg"
+    meter_jpg.write_bytes(_jpeg(w=320, h=240, color=(140, 95, 55)))
+    portrait_jpg.write_bytes(_jpeg(w=240, h=480, color=(70, 110, 150)))
+
+    with playwright_sync.sync_playwright() as pw:
+        # 1. Camera blocked -> #btnCam inside #camPrompt must be clickable (pointer-events: auto)
+        b_denied = _launch_browser(pw, fake_media=False)
+        try:
+            p0 = b_denied.new_page(viewport={"width": 1440, "height": 900})
+            p0.goto(base, wait_until="networkidle")
+            p0.wait_for_selector("#camPrompt")
+            cam_pe = p0.evaluate("""() => {
+                const btn = document.getElementById('btnCam');
+                const r = btn.getBoundingClientRect();
+                const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                return {
+                    btnPE: getComputedStyle(btn).pointerEvents,
+                    hitInsideBtn: Boolean(hit && btn.contains(hit)),
+                };
+            }""")
+            assert cam_pe["btnPE"] == "auto" and cam_pe["hitInsideBtn"], f"#btnCam not clickable: {cam_pe}"
+            p0.click("#btnCam", timeout=3000)
+            p0.wait_for_function("() => document.getElementById('camHintText')?.textContent?.includes('Camera blocked')", timeout=5000)
+        finally:
+            b_denied.close()
+
+        # 2. Full desktop + mobile SPA regression verification
+        browser = _launch_browser(pw, fake_media=True)
+        try:
+            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, permissions=["camera", "microphone"])
+            page = ctx.new_page()
+            page_errors = []
+            console_errors = []
+            page.on("pageerror", lambda e: page_errors.append(str(e)))
+            page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+            page.add_init_script("""
+                const origCaps = MediaStreamTrack.prototype.getCapabilities;
+                MediaStreamTrack.prototype.getCapabilities = function() {
+                    const c = origCaps ? origCaps.call(this) : {};
+                    return this.kind === 'video' ? { ...c, torch: true } : c;
+                };
+                const origEnum = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
+                navigator.mediaDevices.enumerateDevices = async function() {
+                    const list = await origEnum();
+                    if (list.filter(d => d.kind === 'videoinput').length < 2) {
+                        return [...list, { deviceId: 'fake-cam-2', kind: 'videoinput', label: 'Back', groupId: 'g2', toJSON() { return this; } }];
+                    }
+                    return list;
+                };
+            """)
+
+            ws_connections = []
+            ws_sent = []
+            page.route("**/api/frames/**", lambda route: route.fulfill(status=200, content_type="application/json", body='{"ok":true}'))
+
+            def on_ws(ws):
+                ws_connections.append(ws)
+                ws.on_message(lambda data: ws_sent.append(json.loads(data)) if isinstance(data, str) else None)
+
+            page.route_web_socket("**/ws/call", on_ws)
+            page.goto(base, wait_until="networkidle")
+            page.wait_for_selector(".step")
+            page.wait_for_function("() => document.getElementById('camPrompt').classList.contains('hidden')")
+
+            # Create batch visit with landscape meter photo + portrait roof photo + transcript
+            page.click("#btnMenu")
+            page.click("#btnNew")
+            page.fill("#newVisitTitle", "SPA Regression Visit")
+            page.set_input_files("#photoInput", [str(meter_jpg), str(portrait_jpg)])
+            page.fill("#transcriptInput", "\n".join([
+                "Consultant: Which products?",
+                "Homeowner: We want solar panels and a heat pump.",
+                "Consultant: Meter cabinet?",
+                "Homeowner: No replacement needed.",
+                "Consultant: Distance to neighbour?",
+                "Homeowner: Less than 3 meters from the fence.",
+            ]))
+            page.click("#btnAnalyze")
+            page.wait_for_function("() => !document.getElementById('newModal')?.classList.contains('open')")
+            vid1 = page.evaluate("() => localStorage.getItem('visitId')")
+            _wait_batch_done(page, vid1)
+            page.wait_for_selector('.step[data-id="meter_cabinet_replacement"].st-conflict', timeout=6000)
+
+            # Photos Studio: portrait inspector stays bounded + pixel-exact box overlay + empty filter UX
+            page.click('nav[aria-label="Workspace views"] button:has-text("Photos")')
+            page.wait_for_selector("#photosModal.open")
+            page.locator('#gallery figure:has-text("portrait_spa.jpg") figcaption').click()
+            page.wait_for_timeout(150)
+            insp = page.evaluate("""() => {
+                const modal = document.getElementById('photosModal');
+                const img = [...modal.querySelectorAll('img')].find(i => i.className.includes('object-contain'));
+                const wrap = img?.parentElement;
+                const overlay = wrap?.querySelector('div.pointer-events-none');
+                if (!img || !wrap || !overlay) return null;
+                const ir = img.getBoundingClientRect();
+                const or = overlay.getBoundingClientRect();
+                return {
+                    imgW: Math.round(ir.width),
+                    imgH: Math.round(ir.height),
+                    overlayW: Math.round(or.width),
+                    overlayH: Math.round(or.height),
+                };
+            }""")
+            assert insp is not None
+            assert insp["imgH"] <= 260, f"Portrait inspector image blew up vertically: {insp}"
+            assert abs(insp["overlayW"] - insp["imgW"]) <= 2 and abs(insp["overlayH"] - insp["imgH"]) <= 2, insp
+
+            # Empty "Needs retake" filter shows "No matching items" + working "Clear filters"
+            page.locator('#photosModal [data-slot="dialog-header"] button:has-text("Needs retake")').click()
+            assert "No matching items" in page.locator('#gallery [data-slot="empty-title"]').text_content()
+            page.locator('#gallery button:has-text("Clear filters")').click()
+            assert page.locator("#gallery figure").count() == 2
+
+            # Nested Lightbox: ArrowRight switches photo; Escape closes ONLY Lightbox (Photos stays open)
+            page.locator('#gallery img[data-photo-name="meter_spa.jpg"]').click()
+            page.wait_for_selector("#lightbox.open")
+            src1 = page.locator("#lightImg").get_attribute("src")
+            page.keyboard.press("ArrowRight")
+            page.wait_for_timeout(120)
+            assert page.locator("#lightImg").get_attribute("src") != src1
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(180)
+            assert page.locator("#lightbox.open").count() == 0
+            assert page.locator("#photosModal.open").count() == 1
+            page.click('#photosModal [data-close="photosModal"]')
+
+            # ReportDialog: follow-up + push + print hides DialogOverlay + switching visit resets all stale state
+            page.click("#btnRailReport")
+            page.wait_for_selector("#reportModal.open")
+            page.click("#rFollowup")
+            page.wait_for_selector("#followupText", timeout=5000)
+            page.click("#rPush")
+            page.wait_for_selector("#pushResult pre", timeout=5000)
+
+            page.emulate_media(media="print")
+            visible_overlays = page.evaluate("""() =>
+                [...document.querySelectorAll('[data-slot="dialog-overlay"]')].filter(
+                    el => getComputedStyle(el).display !== 'none'
+                ).length
+            """)
+            assert visible_overlays == 0, f"DialogOverlay leaked into @media print: {visible_overlays}"
+            page.emulate_media(media="screen")
+            page.click("#rClose")
+
+            # Create empty visit -> ReportDialog must open cleanly on Answers tab with no stale follow-up/payload
+            page.click("#btnMenu")
+            page.click("#btnNew")
+            page.click("#btnEmpty")
+            page.wait_for_function("(oldId) => localStorage.getItem('visitId') !== oldId", arg=vid1, timeout=5000)
+            page.click('nav[aria-label="Workspace views"] button:has-text("Report")')
+            page.wait_for_selector("#reportModal.open")
+            assert page.locator("#followupText").count() == 0
+            assert page.locator("#pushResult pre").count() == 0
+            assert "Answers" in page.locator('#reportModal [role="tab"][aria-selected="true"]').text_content()
+            # Strict Conflicts filter with 0 conflicts shows empty state + Clear filters
+            page.locator('#reportModal button:has-text("Conflicts")').click()
+            assert "No matching items" in page.locator("#reportModal tbody").text_content()
+            page.locator('#reportModal tbody button:has-text("Clear filters")').click()
+            assert page.locator("#reportModal tbody tr").count() > 5
+            page.click("#rClose")
+
+            # ChecklistRail filtered to Filled (0 items) -> CommandPalette jump clears filter and reveals item
+            page.locator('[data-filter="filled"]').click()
+            assert page.locator("#checklist .step").count() == 0
+            page.click("#btnCommand")
+            page.wait_for_selector('[data-slot="command-input"]', timeout=3000)
+            page.fill('[data-slot="command-input"]', "Roof shape")
+            page.keyboard.press("Enter")
+            page.wait_for_selector('.step[data-id="roof_type"].expanded', timeout=3000)
+            assert page.locator("#checklist .step").count() > 10
+
+            # CommandPalette rooms show localized German segment titles
+            page.select_option("#langSelect", "de")
+            page.wait_for_function("() => document.querySelector('#roomStrip .kyc-room-chip')?.textContent?.includes('(German)')", timeout=8000)
+            page.click("#btnCommand")
+            page.wait_for_selector('[data-slot="command-input"]', timeout=3000)
+            cmd_rooms = page.evaluate("""() => {
+                const g = [...document.querySelectorAll('[data-slot="command-group"]')].find(x => x.textContent.includes('Bereiche'));
+                return g ? [...g.querySelectorAll('[data-slot="command-item"]')].map(i => i.textContent.trim()) : [];
+            }""")
+            assert cmd_rooms and all("(German)" in r for r in cmd_rooms), f"Untranslated rooms in CommandPalette: {cmd_rooms}"
+            page.keyboard.press("Escape")
+            page.select_option("#langSelect", "en")
+            page.wait_for_timeout(200)
+
+            # Live call: #agentLine clears "Connecting..." once WS opens, M-key respects search input, watch toggle sends config
+            page.click("#btnCall")
+            page.wait_for_function("() => document.body.classList.contains('incall')", timeout=5000)
+            assert page.locator("#agentLine").count() == 0, "Stale 'Connecting...' caption remained after WS opened"
+            page.fill("#checklistSearch", "meter")
+            assert "Muted" not in page.locator("#statusText").text_content()
+            page.fill("#checklistSearch", "")
+            page.locator("#checklistSearch").blur()
+            page.keyboard.press("m")
+            assert "Muted" in page.locator("#statusText").text_content()
+
+            page.click("#btnMenu")
+            page.wait_for_selector("#menuPop.open")
+            page.click("#watch")
+            page.wait_for_timeout(120)
+            assert any(m.get("type") == "config" and m.get("watch") is False for m in ws_sent)
+            page.keyboard.press("Escape")
+
+            # Mobile 390px TopBar with Muted + Torch + Flip across all 5 languages never bleeds or overflows
+            page.set_viewport_size({"width": 390, "height": 844})
+            for code in ("en", "es", "de", "fr", "pt"):
+                page.select_option("#langSelect", code)
+                page.wait_for_timeout(150)
+                geom = page.evaluate("""() => {
+                    const pill = document.querySelector('.kyc-brand-pill');
+                    const brand = pill.getBoundingClientRect();
+                    const right = document.querySelector('.kyc-top-right').getBoundingClientRect();
+                    const dock = document.querySelector('.kyc-voice-dock').getBoundingClientRect();
+                    return {
+                        overflowHidden: getComputedStyle(pill).overflowX === 'hidden',
+                        noOverlap: brand.right <= right.left + 1,
+                        noOverflow: right.right <= window.innerWidth + 1 && dock.left >= 0 && dock.right <= window.innerWidth + 1,
+                    };
+                }""")
+                assert all(geom.values()), f"Mobile 390px TopBar geometry failed for {code}: {geom}"
+
+            page.click("#btnCall")
+            page.wait_for_function("() => !document.body.classList.contains('incall')", timeout=5000)
+
+            assert page_errors == [], f"Unexpected page errors: {page_errors}"
+            assert console_errors == [], f"Unexpected console errors: {console_errors}"
         finally:
             browser.close()

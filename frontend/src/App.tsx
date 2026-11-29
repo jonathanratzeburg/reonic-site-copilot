@@ -99,6 +99,7 @@ export default function App() {
   const [editingItem, setEditingItem] = useState<string | null>(null);
   const [markingNpItem, setMarkingNpItem] = useState<string | null>(null);
   const [justDoneIds, setJustDoneIds] = useState<Set<string>>(new Set());
+  const [filterResetNonce, setFilterResetNonce] = useState(0);
 
   // Camera state
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -157,6 +158,7 @@ export default function App() {
     pt: new Set(),
   });
   const translatingRef = useRef(false);
+  const trPendingRef = useRef(false);
 
   const langRef = useRef<LangCode>(lang);
   langRef.current = lang;
@@ -324,7 +326,11 @@ export default function App() {
 
   const ensureDynamicTranslations = useCallback(async (s: VisitState | null) => {
     const code = langRef.current;
-    if (!s || code === "en" || translatingRef.current) return;
+    if (!s || code === "en") return;
+    if (translatingRef.current) {
+      trPendingRef.current = true;
+      return;
+    }
     const cache = trCacheRef.current[code];
     const failed = trFailedRef.current[code];
     const needed = new Set<string>();
@@ -345,6 +351,7 @@ export default function App() {
     }
     if (!needed.size) return;
     translatingRef.current = true;
+    trPendingRef.current = false;
     let updated = false;
     try {
       const res = await api.translate(code, [...needed]);
@@ -364,6 +371,10 @@ export default function App() {
     }
     if (langRef.current === code && updated) {
       setTrRevision((n) => n + 1);
+    }
+    if (trPendingRef.current && visitRef.current && langRef.current !== "en") {
+      trPendingRef.current = false;
+      ensureDynamicTranslations(visitRef.current);
     }
   }, []);
 
@@ -604,9 +615,16 @@ export default function App() {
     if (devs.length < 2) return;
     camIdxRef.current = (camIdxRef.current + 1) % devs.length;
     const id = devs[camIdxRef.current].deviceId;
-    await openCam(id);
-    localStorage.setItem("cam", id);
-  }, [openCam]);
+    try {
+      await openCam(id);
+      localStorage.setItem("cam", id);
+    } catch (e) {
+      showCoach({
+        coach: e instanceof Error ? e.message : t(langRef.current, "camBlocked"),
+        quality: { usable: false },
+      });
+    }
+  }, [openCam, showCoach]);
 
   const handleToggleTorch = useCallback(async () => {
     const track = camStreamRef.current?.getVideoTracks?.()[0];
@@ -683,6 +701,9 @@ export default function App() {
         applyVisitState(s, false);
       } else if (s.progress) {
         setVisit((prev) => (prev ? { ...prev, progress: s.progress } : prev));
+        if (s.progress.stage !== "photos") {
+          setPhotosNotice((prev) => (prev && !prev.warn ? null : prev));
+        }
       }
     } catch {
       // transient poll error ignored
@@ -1168,6 +1189,7 @@ export default function App() {
             callStartMsRef.current = Date.now();
           }
           langSwitchingRef.current = false;
+          setAgentLine("");
           setMutedState(false);
           setOrbMode("listening");
           (
@@ -1293,9 +1315,10 @@ export default function App() {
     (segment: string, firstOpenId: string) => {
       setEditingItem(null);
       setMarkingNpItem(null);
+      setFilterResetNonce((n) => n + 1);
       if (firstOpenId) {
         setCurrentItem(firstOpenId);
-        window.setTimeout(() => scrollToItem(firstOpenId), 50);
+        window.setTimeout(() => scrollToItem(firstOpenId), 60);
       }
       if (callLiveRef.current && segment) {
         api.setLiveFocus(sidRef.current, { segment }).catch(() => {});
@@ -1308,6 +1331,7 @@ export default function App() {
     (itemId: string) => {
       setEditingItem(null);
       setMarkingNpItem(null);
+      setFilterResetNonce((n) => n + 1);
       if (window.innerWidth < 860) setMobileRailOpen(true);
       setExpandedItem(itemId);
       setCurrentItem(itemId);
@@ -1554,10 +1578,17 @@ export default function App() {
       if (!curVisit) return;
       setEditingItem(null);
       setMarkingNpItem(null);
-      const st = await api.setScope(curVisit.id, blockId, on);
-      applyVisitState(st, false);
+      try {
+        const st = await api.setScope(curVisit.id, blockId, on);
+        applyVisitState(st, false);
+      } catch (e) {
+        showCoach({
+          coach: e instanceof Error ? e.message : t(langRef.current, "sendFailed"),
+          quality: { usable: false },
+        });
+      }
     },
-    [applyVisitState]
+    [applyVisitState, showCoach]
   );
 
   const handleLoadSample = useCallback(async () => {
@@ -1750,6 +1781,7 @@ export default function App() {
         editingItem={editingItem}
         markingNpItem={markingNpItem}
         justDoneIds={justDoneIds}
+        filterResetNonce={filterResetNonce}
         mobileOpen={mobileRailOpen}
         onToggleMobileOpen={() => {
           setMobileRailOpen((prev) => {
