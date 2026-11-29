@@ -143,13 +143,18 @@ def _wait_batch_done(client: TestClient, visit_id: str, timeout: float = 5.0) ->
 
 
 def test_static_assets_and_metadata_endpoints(client):
+    import re
+
     r = client.get("/")
     assert r.status_code == 200
     assert r.headers.get("cache-control") == "no-cache"
-    for dom_id in ('id="video"', 'id="btnCall"', 'id="btnSnap"', 'id="checklist"', 'id="reportModal"', 'id="langSelect"'):
-        assert dom_id in r.text
+    assert '<div id="root"></div>' in r.text
+    assert "/static/styles.css" in r.text
+    app_bundle = re.search(r'src="(/static/assets/app-[^"]+\.js)"', r.text)
+    assert app_bundle is not None, f"Missing built app bundle in index.html: {r.text}"
 
     for asset in (
+        app_bundle.group(1),
         "/static/styles.css",
         "/static/js/opus-encoder.js",
         "/static/js/audio-processor.js",

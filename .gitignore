@@ -11,3 +11,5 @@ data/visits.db-shm
 cases/*/photos/
 .gstack/
 .claude/
+frontend/node_modules/
+
