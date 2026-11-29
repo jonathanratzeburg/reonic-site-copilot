@@ -335,6 +335,40 @@ def test_desktop_and_mobile_full_browser_e2e(live_server):
             # Desktop room quick-jump chips appear and jump cleanly
             assert page.locator("#roomStrip.show .kyc-room-chip").count() >= 2
 
+            # Shadcn Checklist search, strict status filter pills, and ⌘K Command Palette
+            page.fill("#checklistSearch", "meter cabinet")
+            assert page.locator("#checklist .step").count() >= 1
+            assert page.locator("#checklist .step").count() < 10
+            page.fill("#checklistSearch", "")
+            page.locator('[data-filter="filled"]').click()
+            filled_visible = page.locator("#checklist .step").count()
+            assert filled_visible >= 2
+            page.locator('[data-filter="all"]').click()
+
+            # Open Command Palette (⌘K) and jump to Scope modal
+            page.click("#btnCommand")
+            page.wait_for_selector('[data-slot="command-input"]', timeout=3000)
+            page.fill('[data-slot="command-input"]', "Project scope")
+            page.keyboard.press("Enter")
+            page.wait_for_selector("#scopeModal.open", timeout=3000)
+            page.click('#scopeModal [data-close="scopeModal"]')
+
+            # Tablet 1024px container-query check: topbar pills NEVER overlap checklist rail!
+            page.set_viewport_size({"width": 1024, "height": 768})
+            page.wait_for_timeout(200)
+            tablet_metrics = page.evaluate("""() => {
+                const rail = document.getElementById('rail').getBoundingClientRect();
+                const brand = document.querySelector('.kyc-brand-pill').getBoundingClientRect();
+                const menuBtn = document.getElementById('btnMenu').getBoundingClientRect();
+                return {
+                    brandVisible: brand.left >= 0 && brand.width > 100,
+                    menuClearsRail: menuBtn.right <= rail.left,
+                };
+            }""")
+            assert all(tablet_metrics.values()), f"Tablet 1024px metrics failed: {tablet_metrics}"
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.wait_for_timeout(150)
+
             # Live call: Torch + Mic Mute + in-place language switch (NO reconnect) + unexpected drop auto-reconnect!
             page.click("#btnTorch")
             page.click("#btnCall")
